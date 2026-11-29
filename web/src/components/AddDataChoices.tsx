@@ -124,7 +124,7 @@ export function AddDataChoices({ headingLevel = 2 }: { headingLevel?: Level }) {
           </li>
           <li>
             <SampleDataButton />
-            <p>48 hours from one person, ending now. Delete them any time in Settings.</p>
+            <p>A 48-hour example, not your glucose. Only added to an empty account; delete it in Settings.</p>
           </li>
         </ul>
       </section>

@@ -1,6 +1,9 @@
 package org.glucorag.shared
 
+import kotlinx.serialization.Serializable
+
 /** One CGM reading received from a local broadcast. `ratePerMin` is mg/dL per minute. */
+@Serializable
 data class CgmReading(val t: Long, val mgdl: Double, val ratePerMin: Double?, val from: String)
 
 const val JUGGLUCO_ACTION = "glucodata.Minute"

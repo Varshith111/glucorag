@@ -4,6 +4,20 @@ This describes what is built, for both the personal app and the clinician pages.
 values: `src/styles/tokens.css` (tokens and browser surfaces) and `src/styles/app.css` (components,
 class-based, at most one level of nesting).
 
+## Direction: personal glucose instrument
+
+The visual centre is a reading and the context around it, not a wall of dashboard metrics.
+Inspired by Pramaan's “Survey Record” and CodeGraph's “Instrument”, warm paper and charcoal
+replace the blue card shell. Source Serif 4 headings provide editorial hierarchy; JetBrains Mono
+sets readings and timestamps; Atkinson Hyperlegible Next retains readable instructions and forms.
+Hairline section boundaries replace floating, rounded panels. Blue remains an action/forecast
+colour; clinical reds, greens and ambers retain their existing meanings.
+
+Welcome pairs an editorial headline with a visibly labelled illustration. Today places the latest
+reading, age, status and chart in one primary region; quieter supporting sections follow. History
+gives its chart and time controls priority. Forms use generous spacing without turning every field
+into a card. The staff view retains its dense operational rows and existing role-specific routes.
+
 ## Colour tokens
 
 Light is the default; dark applies under `prefers-color-scheme: dark`.
@@ -12,16 +26,16 @@ Light is the default; dark applies under `prefers-color-scheme: dark`.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--ground` | #EEF2F6 | #0B1625 | Page background |
-| `--paper` | #FFFFFF | #102136 | The page sheet, inputs, chips |
-| `--wash` | #F5F8FB | #15293F | Row hover, table and column heads, skeletons |
-| `--rail` | #E1EAF4 | #081221 | Side rail, mobile top bar and notice |
-| `--line` | #DCE3EB | #22364D | Hairlines between sections and rows |
-| `--line-strong` | #B6C4D3 | #34506E | Input and button borders, axis lines |
-| `--ink` | #0E2742 | #E6EDF5 | Text, readings line, strip marks |
-| `--ink-2` | #4A6079 | #A7B8CB | Secondary text, old values, axis labels |
-| `--action` | #1D5FA8 | #7EB0EC | Links, primary button, focus ring, caret |
-| `--on-action` | #FFFFFF | #0B1625 | Text on a filled `--action` surface |
+| `--ground` | #FAF8F4 | #0B0F13 | Page background |
+| `--paper` | #FFFDFA | #10161B | Primary surface, inputs, chips |
+| `--wash` | #F2EEE7 | #171E24 | Supporting regions, row hover, table heads, skeletons |
+| `--rail` | #F2EEE7 | #0E1318 | Side rail, mobile top bar and notice |
+| `--line` | #E0D9CE | #2B353D | Section and row boundaries |
+| `--line-strong` | #BDB4A7 | #53616A | Input and button borders, axis lines |
+| `--ink` | #1A242B | #E8EDF2 | Text and readings |
+| `--ink-2` | #555E62 | #A4AFB6 | Secondary text, old values, axis labels |
+| `--action` | #285C83 | #95BDE1 | Links, primary button, focus ring, caret |
+| `--on-action` | #FFFFFF | #0B0F13 | Text on a filled action surface |
 
 ### Forecast ribbons
 
@@ -30,7 +44,7 @@ Light is the default; dark applies under `prefers-color-scheme: dark`.
 | `--p-outer` | #D6E4F4 | #1C324C | q0.02–q0.98 |
 | `--p-mid` | #AFCAEA | #284A72 | q0.10–q0.90 |
 | `--p-inner` | #5B8FCB | #4F86C8 | q0.25–q0.75; the strip's next-hour band |
-| `--p-median` | #0E2742 | #E6EDF5 | Median line, strip dot and tick |
+| `--p-median` | #102C46 | #E6EDF5 | Median line, strip dot and tick |
 
 ### Glucose zones
 
@@ -39,11 +53,11 @@ at least 4.5:1) and `-tint` (chart and strip backgrounds). The zones are the onl
 
 | Zone (mg/dL) | Fill L / D | Text L / D | Tint L / D |
 |---|---|---|---|
-| Very low, under 54 | #8E1B1B / #E0605C | #7A1616 / #FF9A94 | #F7E3E3 / #3A1A1F |
-| Low, 54–69 | #D7372A / #F07A6E | #B3261E / #FFA49B | #FCEAE7 / #3D2022 |
-| Target, 70–180 | #3C9A55 / #5CC27A | #1E6B35 / #8FDCA6 | #E9F5EC / #15322A |
-| High, 181–250 | #F0C232 / #E8C24A | #7A5900 / #F2D27A | #FDF5D7 / #362E14 |
-| Very high, over 250 | #E8772E / #F09A5A | #9E430E / #FFB988 | #FCEBDE / #3A2516 |
+| Very low, under 54 | #8E1B1B / #E0605C | #7A1616 / #FF9A94 | #F7E3E3 / #271D29 |
+| Low, 54–69 | #D7372A / #F07A6E | #B3261E / #FFA49B | #FCEAE7 / #29202B |
+| Target, 70–180 | #3C9A55 / #5CC27A | #1E6B35 / #8FDCA6 | #E9F5EC / #132A2F |
+| High, 181–250 | #F0C232 / #E8C24A | #7A5900 / #F2D27A | #FDF5D7 / #252823 |
+| Very high, over 250 | #E8772E / #F09A5A | #9E430E / #FFB988 | #FCEADE / #272324 |
 
 `--on-low-fill` (light #FFFFFF, dark #0B1625) and `--on-high-fill` (#0E2742 / #0B1625) set the text
 on filled Urgent chips. In CSS, a `.zone-<key>` class exposes `--z-fill`, `--z-text` and `--z-tint`;
@@ -57,22 +71,22 @@ always runs on mg/dL.
 
 ## Shape, depth, motion
 
-- Radius 4px on chips, inputs, buttons and strips; 8px on the page sheet; 999px only on the strip
-  dot and the pause toggle.
-- One shadow, on the page sheet (`--shadow-sheet`). Sections inside the sheet are divided by
-  `--line` hairlines; nothing else floats.
+- Radius 3px on controls, 4px on small supporting surfaces; primary sheets are square and
+  separated by horizontal rules. Round step markers communicate setup progression.
+- No sheet shadows. Supporting content uses spacing and section rules, not floating cards.
 - Transitions are 180 ms with an exponential ease-out (`--ease-out`), used for hover, toggles,
   disclosures and the strip's band, tick and dot moving when data changes. No load choreography.
   `prefers-reduced-motion: reduce` sets every transition and animation to zero.
 
 ## Type
 
-- Face: Atkinson Hyperlegible Next (variable, latin and latin-ext, self-hosted), falling back to
-  the system sans. Its 0/O and 1/l/I shapes are distinct, which suits glance reading of values.
-- Scale (rem): 0.75 captions and legends; 0.8125 meta; 0.875 rows and tables; 1 body; 1.25 h2;
-  1.5 h1; 2 readout values; 2.75 the patient's current value (2.25 below 480px).
-- Weights: 400 body; 600 headings, labels, IDs; 700 values.
-- Every number is tabular (`font-variant-numeric: tabular-nums` on the body; `.num` marks data).
+- Atkinson Hyperlegible Next for body/forms; Source Serif 4 for h1/h2 and wordmark;
+  JetBrains Mono for `.num`, readouts and statistics. All fonts are self-hosted, latin/latin-ext.
+  Source Serif and JetBrains Mono OFL notices ship beside the fonts in `public/`.
+- Scale (rem): 0.75 captions; 0.8125 meta; 0.875 rows; 1 body; 1.25 h2; 2 page headings.
+  Today's current value scales from 3.75 to 5.5rem; Welcome's headline from 2.75 to 4.5rem.
+- Serif headings use weight500; controls600; values600–700.
+- Numbers are tabular. Readout values never split across lines; units may wrap independently.
 - Sentence case throughout. Dates read "27 Jan 2022, 11:33"; times on the service's current day
   read "11:33".
 
@@ -121,14 +135,15 @@ types: TrendingUp (hyper), TrendingDown (hypo), WifiOff (data gap).
 
 ## Components
 
-- **Shell.** From 900px: a 232px `--rail` with the wordmark, role-specific nav (people: Today,
+- **Shell.** From 900px: a 240px `--rail` with the wordmark, role-specific nav (people: Today,
   History, Add data, Settings; clinicians: Ward, Alerts with an ink count badge of active alerts,
   Model and System under a "Clinical" heading, then Settings), the research notice, the account
-  email and Sign out; the active item is
-  a paper fill with ink 600 text. Below 900px: a top bar with the wordmark, a one-line research
-  notice, and a fixed 56px bottom tab bar with safe-area padding.
-- **Auth frame.** Welcome, sign-up and sign-in sit on `--ground`: the wordmark (and a switch link)
-  in a top row, one centred sheet (`.auth-sheet`, wider for welcome), and the research notice below.
+  email and Sign out. The active item has a paper fill, action-blue text and an inset leading rule.
+  The rail scrolls independently on short viewports. Below 900px: a top bar, research notice
+  and fixed 64px bottom navigation with safe-area padding and a tinted active item.
+- **Auth frame.** Sign-up and sign-in use a 32rem maximum-width white sheet, a quiet blue
+  ground and a ruled wordmark/switch-link header. Setup and help use a wider sheet. Setup has
+  a two-step progress list; help constrains prose to 70ch. Public pages have a skip link.
 - **Page header.** h1 on the left; on the right the clock status ("Replay data" chip and "Data time
   …", or "Live"), "Updated hh:mm:ss" and an icon-only pause toggle (`aria-pressed`). Pausing is
   shared by every page until resumed.
@@ -150,7 +165,7 @@ types: TrendingUp (hyper), TrendingDown (hypo), WifiOff (data gap).
 
 ### Personal app
 
-- **Status sentence.** Today's h1-sized answer with a status icon, in plain words: "In range for
+- **Status sentence.** Today's supporting answer with a status icon, in plain words: "In range for
   the next hour.", "Heading below 70 in about 25 min (could reach 68)." (the limit in the person's
   unit, the earliest flag's first crossing, "soon" at horizon 0, then in brackets its lowest or
   highest forecast, omitted without a value), or, when the reading is already past the threshold
@@ -162,18 +177,30 @@ types: TrendingUp (hyper), TrendingDown (hypo), WifiOff (data gap).
   usually was. People never read "band", "edge" or quantile names; the forecast table speaks in
   chances ("1 in 4 chance below"). Wording never contradicts the coloured value
   (`src/lib/personStatus.ts`).
-- **Today readout.** The readout in a stacked layout: Now across the top, then In 30 min and In 60
-  min side by side, with the reading's age under Now.
-- **Today chart.** The forecast chart over the last 3 h plus the next hour, so the forecast takes a
-  quarter of the width. With old data it is labelled "Forecast made at …" instead of "Now".
-- **Add-data choices.** One recommended path first: "Live from your phone" in a card with a 2px
-  `--action` border and a Recommended chip, with Get the phone app (`/help/phone`) and Connect a
-  phone, which opens the pairing panel in place. Below it, "Or start another way": Import a file,
-  Type a reading and Try sample data as secondary buttons, each with one line of help (one column
-  on phones). Used on setup and on an empty Today; Add data repeats the phone card and, for an
-  empty account, sample data.
-- **Install help.** `/help/phone` and `/help/watch`, open to everyone in the set-up frame with a
-  Back link: numbered plain steps, the app file from `GET /downloads` or the releases page.
+- **Today readout.** The largest value is the latest reading, with its age and trend adjacent.
+  In 30 min and In 60 min are smaller and explicitly labelled. The forecast-status sentence and
+  accuracy context follow the readout; urgent, stale and warmup states retain their original semantics.
+- **Today chart.** A titled chart shares the primary surface with the readout, covering the last
+  3 h plus the next hour. Old data says "Forecast made at …", never "Now". Time in ranges and
+  alerts sit in a subdued supporting region, two columns on wide screens and stacked otherwise.
+- **History.** Time-window radios and the selected date span share a control strip. The chart
+  comes first, then a tinted statistical summary with explanations, ranges and alerts.
+- **Welcome.** A static 124 mg/dL example is explicitly labelled "Illustration, not live data".
+  The solid measurement line and blue forecast fan have a plain-language caption. Separate website
+  and Android paths preserve offline phone use; watch guidance distinguishes simulation from CGM data.
+- **Add-data choices.** "Live from your phone" is a pale-blue connection region, with Get the
+  phone app (`/help/phone`) and Connect a phone, which opens pairing in place. Import, manual
+  entry and sample data have separate explanations. The sample is visibly described as not the
+  person's glucose and remains restricted to empty accounts. Add data's existing keyboard-operated
+  tabs retain their URL state and all validation/import options.
+- **Install help.** `/help/phone` and `/help/watch` are public routes in the setup frame with a
+  Back link, numbered installation steps, and download/release fallbacks. Phone-only forecasting
+  does not require a server. Watch guidance explicitly distinguishes simulated Watch computation,
+  Phone computation and the phone-dependent source; a watch is not a glucose sensor.
+- **Settings.** Profile, display units, alert sensitivity, devices, data and account have section
+  jump links, shown only when the corresponding content exists. Each section has a title/help
+  column and a control column on wide screens; both stack below 1100px. Destructive actions retain
+  their explicit confirmation dialogs and account deletion still requires the password.
 - **Connected devices.** A Settings section (`#devices`, both roles) listing each phone as a row
   between hairlines: the device name in 600, "Connected 6 Oct 2026. Last used 4 min ago." in
   `--ink-2`, and a quiet danger Disconnect button that opens the confirm dialog.
@@ -193,10 +220,23 @@ types: TrendingUp (hyper), TrendingDown (hypo), WifiOff (data gap).
   button repeats the action and is ink-filled, since zone colours are reserved for glucose. Deleting
   the account requires the password and shows "This password is not correct." in the dialog.
 
+### Responsive and interaction requirements
+
+- Buttons, icon controls, form inputs, options, time-window segments and disclosures target a
+  minimum 44px height. Existing keyboard navigation, focus rings, field associations and error
+  announcements are preserved. A visible label remains beside each functional icon.
+- The primary grid collapses before the chart becomes cramped; controls wrap, long account and
+  file text can break, and mobile navigation reserves bottom space including the safe area.
+- Dark mode uses dark-blue surfaces with the established clinical colors, not an inverted chart.
+  Reduced-motion preference disables transitions and skeleton animation. All fonts and artwork
+  remain self-hosted; the Welcome illustration is inline SVG, not an external request.
+- Visual and functional acceptance is a real-browser check at narrow mobile and desktop sizes,
+  in both color schemes, including empty, loading, error, warming, stale and urgent states.
+
 ## Do
 
 - Let position and zone colour carry status; keep words for what the backend decided.
-- Keep one sheet per page and divide it with hairlines.
+- Use one primary reading surface; use whitespace, rules and quieter regions for supporting content.
 - Use the copy of the ward: Needs attention, Not reporting, Warming up, Stable, No readings yet;
   Urgent, Soon, Watch; "Hyper predicted in 15 min"; "No reading for 2 h 10 min". For people say
   "low" and "high", never "hypo" and "hyper".
@@ -205,7 +245,7 @@ types: TrendingUp (hyper), TrendingDown (hypo), WifiOff (data gap).
 
 ## Don't
 
-- No KPI tiles, cards inside the sheet, or coloured side bars on rows.
+- No wall of KPI cards or decorative status colors detached from actual glucose meaning.
 - No Unicode glyphs or emoji as icons; no all-caps labels, kickers above headings, or meta strings
   joined with middle dots.
 - No severity word "low" on clinician pages: it reads as low glucose. People see timing, not

@@ -76,6 +76,7 @@ export function HistoryPage() {
   const today = tryParseApiTime(status.data?.now);
   const header = (
     <PageHeader title="History" refresh={hasReadings ? { updatedAt: history.dataUpdatedAt } : undefined}>
+      <p className="page-lede">Look back at your readings and the patterns between them.</p>
       {hasReadings ? (
         <div className="history-controls">
           <WindowControl value={win} onChange={setWin} />
@@ -140,8 +141,8 @@ export function HistoryPage() {
   return (
     <>
       {header}
-      <div className="sheet">
-        <section className="sheet-section" aria-labelledby="readings-heading">
+      <div className="sheet history-sheet">
+        <section className="sheet-section history-chart" aria-labelledby="readings-heading">
           <h2 id="readings-heading">Readings, {win.long}</h2>
           <GlucoseFigure
             rows={view.rows}
@@ -158,8 +159,9 @@ export function HistoryPage() {
           <p className="caption history-note">The window ends at your latest reading, so older imports still show.</p>
         </section>
 
-        <section className="sheet-section" aria-labelledby="stats-heading">
-          <h2 id="stats-heading">Statistics</h2>
+        <section className="sheet-section history-stats" aria-labelledby="stats-heading">
+          <h2 id="stats-heading">The window at a glance</h2>
+          <p className="section-lede">These summaries describe the selected readings, not a diagnosis.</p>
           {st ? (
             <dl className="stats">
               <div>

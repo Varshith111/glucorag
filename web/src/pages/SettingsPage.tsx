@@ -648,8 +648,22 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
-      <div className="sheet">
+      <PageHeader title="Settings">
+        <p className="page-lede">Make the display yours, manage your connections and stay in control of your data.</p>
+        <nav className="settings-jumps" aria-label="Settings sections">
+          {person && me.data?.profile ? (
+            <>
+              <a href="#profile-heading">Profile</a>
+              <a href="#units-heading">Display</a>
+              <a href="#sensitivity-heading">Alerts</a>
+            </>
+          ) : null}
+          {me.data || !person ? <a href="#devices">Devices</a> : null}
+          {sections ? <a href="#data-heading">Your data</a> : null}
+          {!person || me.data ? <a href="#account-heading">Account</a> : null}
+        </nav>
+      </PageHeader>
+      <div className="sheet settings-sheet">
         {person && me.isPending ? (
           <section className="sheet-section">
             <Skeleton label="Loading your settings" rows={6} />

@@ -28,6 +28,9 @@ import org.glucorag.shared.formatGlucose
 import org.glucorag.shared.statusOf
 import org.glucorag.shared.trendOf
 import org.glucorag.shared.zoneOf
+import androidx.wear.compose.material3.Button
+import org.glucorag.wear.data.WatchRuntime
+import org.glucorag.wear.data.WatchSource
 
 const val RESEARCH_NOTICE = "Research prototype. Not a medical device. Don't use it to make treatment decisions."
 
@@ -37,7 +40,8 @@ const val RESEARCH_NOTICE = "Research prototype. Not a medical device. Don't use
  * with the value in outline.
  */
 @Composable
-fun HomeScreen(snapshot: Snapshot?, nowMs: Long, phoneConnected: Boolean?, ambient: Boolean) {
+fun HomeScreen(snapshot: Snapshot?, nowMs: Long, phoneConnected: Boolean?, ambient: Boolean,
+    runtime: WatchRuntime, onSettings: () -> Unit) {
     // Centre the headline on first show: the round screen is widest there, so the two-line
     // sentence never runs into the curved edge (it did on the 396 px Watch4 Classic 42 mm).
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
@@ -50,14 +54,19 @@ fun HomeScreen(snapshot: Snapshot?, nowMs: Long, phoneConnected: Boolean?, ambie
             // Explicit, though it is the default: the crown and bezel scroll the list.
             rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
         ) {
-            content(snapshot, nowMs, phoneConnected, ambient)
+            content(snapshot, nowMs, phoneConnected, ambient, runtime, onSettings)
         }
     }
 }
 
-private fun ScalingLazyListScope.content(s: Snapshot?, nowMs: Long, phoneConnected: Boolean?, ambient: Boolean) {
+private fun ScalingLazyListScope.content(s: Snapshot?, nowMs: Long, phoneConnected: Boolean?, ambient: Boolean,
+    runtime: WatchRuntime, onSettings: () -> Unit) {
     val status = statusOf(s, nowMs)
     val primary = if (ambient) Colors.Ink2 else Colors.Ink
+
+    if (runtime.source == WatchSource.SIMULATION) item {
+        Text("SIMULATION · not a sensor", color = primary, textAlign = TextAlign.Center)
+    }
 
     item {
         Text(
@@ -114,14 +123,19 @@ private fun ScalingLazyListScope.content(s: Snapshot?, nowMs: Long, phoneConnect
     }
 
     val phoneLine = when {
-        phoneConnected == false -> "Phone not connected"
-        s != null -> "Updated from phone ${ageText(s.written, nowMs)}"
-        else -> null
+        runtime.source == WatchSource.SIMULATION -> runtime.message ?: "Computed on ${runtime.activeMode.name.lowercase()}"
+        phoneConnected == false -> "Phone-fed · phone not connected"
+        s != null -> "Phone-fed · updated ${ageText(s.written, nowMs)}"
+        else -> "Choose a source in Watch settings"
     }
     if (phoneLine != null) {
         item {
             Text(phoneLine, style = MaterialTheme.typography.bodySmall, color = Colors.Ink2, textAlign = TextAlign.Center)
         }
+    }
+
+    if (!ambient) item {
+        Button(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Watch settings") }
     }
 
     item {

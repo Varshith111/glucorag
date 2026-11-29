@@ -102,10 +102,9 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
     (view.fan ? `, and the forecast for the hour after ${formatWhen(view.t0, now)}.` : '. No forecast is drawn.');
 
   return (
-    <div className="sheet">
+    <div className="sheet today-sheet">
       <section className="sheet-section today-top" aria-label="Your glucose now and over the next hour">
         <div className="answer">
-          <StatusSentence p={p} s={s} warmText={warmText} />
           <Readout
             layout="stack"
             audience="person"
@@ -117,9 +116,14 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
             age={row.minutes_since_last !== null ? `Reading from ${formatWhen(view.last, now)}, ${ago(row.minutes_since_last)}` : null}
             noForecast={p.pastForecast ? 'See the past forecast' : 'No current forecast'}
           />
+          <StatusSentence p={p} s={s} warmText={warmText} />
           {accuracyText ? <p className="caption today-accuracy">{accuracyText}</p> : null}
         </div>
         <div className="today-chart">
+          <div className="chart-heading">
+            <h2>Your glucose, in context</h2>
+            <p>Last 3 hours{view.fan ? ' and the next hour’s forecast' : ' of readings'}</p>
+          </div>
           <GlucoseFigure
             rows={view.rows}
             start={view.start}
@@ -150,6 +154,7 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
         </details>
       ) : null}
 
+      <div className="today-support">
       <section className="sheet-section" aria-labelledby="tir-heading">
         <h2 id="tir-heading">Time in ranges, last 24 hours</h2>
         {view.tir ? (
@@ -174,6 +179,7 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
         ) : null}
         {alerts && alerts.length ? <PersonAlerts alerts={alerts} unit={unit} today={now} /> : null}
       </section>
+      </div>
     </div>
   );
 }

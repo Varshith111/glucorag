@@ -54,15 +54,15 @@ internal fun countdownTemplate(risk: Risk, unit: GlucoseUnit): String =
 
 internal fun nextHourData(type: ComplicationType, s: Snapshot?, nowMs: Long, tap: PendingIntent?): ComplicationData? {
     val status = statusOf(s, nowMs)
-    val sentence = plain(status.sentence)
+    val sentence = plain((if (s?.simulated == true) "Simulation. " else "") + status.sentence)
     val at = countdownTarget(s, nowMs)
     return when (type) {
         ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(at?.let { countdown(it) } ?: plain(status.shortText), sentence)
-            .setTitle(plain(status.shortTitle))
+            .setTitle(plain(if (s?.simulated == true) "SIM" else status.shortTitle))
             .setTapAction(tap)
             .build()
         ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
-            at?.let { t -> s?.risk?.let { countdown(t, countdownTemplate(it, s.unit)) } } ?: sentence,
+            at?.let { t -> s?.risk?.let { countdown(t, (if (s.simulated) "SIM · " else "") + countdownTemplate(it, s.unit)) } } ?: sentence,
             sentence,
         )
             .setTapAction(tap)

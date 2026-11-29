@@ -33,6 +33,10 @@ import kotlinx.coroutines.tasks.await
 import org.glucorag.wear.R
 import org.glucorag.wear.data.AcknowledgementStore
 import org.glucorag.wear.data.SnapshotStore
+import org.glucorag.wear.data.WatchRuntime
+import org.glucorag.wear.data.WatchRuntimeStore
+import org.glucorag.wear.forecast.WatchForecast
+import androidx.compose.runtime.saveable.rememberSaveable
 
 private const val REFRESH_MS = 30_000L
 
@@ -97,6 +101,10 @@ private fun App(snapshots: SnapshotStore, acknowledgements: AcknowledgementStore
         true -> {
             val snapshot by remember { snapshots.flow }.collectAsState(initial = null)
             val context = LocalContext.current
+            val runtimeStore = remember { WatchRuntimeStore(context) }
+            val runtime by runtimeStore.flow.collectAsState(initial = WatchRuntime())
+            var settings by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) { WatchForecast.run(context) }
             var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             var phoneConnected by remember { mutableStateOf<Boolean?>(null) }
             val lifecycleOwner = LocalLifecycleOwner.current
@@ -107,6 +115,7 @@ private fun App(snapshots: SnapshotStore, acknowledgements: AcknowledgementStore
                 lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
                         nowMs = System.currentTimeMillis()
+                        WatchForecast.run(context, nowMs)
                         phoneConnected = try {
                             Wearable.getNodeClient(context).connectedNodes.await().isNotEmpty()
                         } catch (e: ApiException) {
@@ -119,7 +128,12 @@ private fun App(snapshots: SnapshotStore, acknowledgements: AcknowledgementStore
             }
             LaunchedEffect(ambientTick) { nowMs = System.currentTimeMillis() }
 
-            HomeScreen(snapshot = snapshot, nowMs = nowMs, phoneConnected = phoneConnected, ambient = ambient)
+            if (settings && !ambient) {
+                WatchSettingsScreen(runtime, onBack = { settings = false })
+            } else {
+                HomeScreen(snapshot = snapshot, nowMs = nowMs, phoneConnected = phoneConnected, ambient = ambient,
+                    runtime = runtime, onSettings = { settings = true })
+            }
         }
     }
 }

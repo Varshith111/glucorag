@@ -176,6 +176,7 @@ export function SignInPage() {
       }
     >
       <h1>Sign in</h1>
+      <p className="auth-lede">Return to your readings, history and next-hour forecast.</p>
       {notice && !errors.form ? (
         <p className="form-notice" role="status">
           {notice}
@@ -218,6 +219,9 @@ export function SignInPage() {
           {busy ? 'Signing in' : 'Sign in'}
         </button>
       </form>
+      <p className="auth-alternative">
+        Prefer to stay offline? <Link to="/help/phone" state={{ from: '/signin' }}>Use the Android app without an account</Link>.
+      </p>
     </AuthFrame>
   );
 }

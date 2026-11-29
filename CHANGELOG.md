@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- **Clearer onboarding:** Welcome offers website signup and the Android app as separate paths. Phone help explains account-free, offline setup before optional website pairing; simulated readings are explicitly not personal glucose readings.
+- **Standalone watch simulation:** shared ONNX inference runs on Wear OS with a watch-local profile and clearly labelled simulated readings. Choose Watch or Phone computation; correlated replies prevent obsolete results replacing a newer watch session. Watch-origin alerts remain watch-owned in either mode. Real standalone CGM acquisition is not implemented.
+- **Website redesign:** Pramaan/CodeGraph-inspired paper-and-ink themes, serif headings, self-hosted monospaced readouts, and flat ruled sections. Clearer onboarding, unified forecast view, and reorganized settings retain existing workflows. Narrow-screen fixes preserve whole glucose values, readable alert rows and scrollable installation commands.
+- **Installation guidance:** phone and watch help identify versioned APK filenames and distinguish standalone simulation from phone-dependent readings. Watch provisioning may still require a phone.
+
 ## 0.7.0 — 2026-10-08
 - **Phone app 0.3.0: works without a server.** The EPS-TFT model runs on the phone (ONNX Runtime 1.21.1; `model.onnx` 1.2 MB in the APK), so forecasts, alerts, Today and the watch work offline and away from home.
   - Connect offers **Use on this phone only** (no account; details and 7 days of readings stay on the phone) or **Connect to a GlucoRAG server**. Connecting later uploads the stored readings and sends About you if the account lacks it; signing out asks whether to keep the phone's data.

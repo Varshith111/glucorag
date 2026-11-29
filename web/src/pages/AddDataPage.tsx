@@ -485,8 +485,10 @@ export function AddDataPage() {
 
   return (
     <>
-      <PageHeader title="Add data" />
-      <div className="sheet">
+      <PageHeader title="Add data">
+        <p className="page-lede">Bring in a file, record a reading, or let your phone send new readings as they arrive.</p>
+      </PageHeader>
+      <div className="sheet add-data-sheet">
         <div className="tabs" role="tablist" aria-label="How to add data" onKeyDown={onKey}>
           {TABS.map((t) => (
             <button
@@ -508,6 +510,12 @@ export function AddDataPage() {
           ))}
         </div>
         <div className="sheet-section tab-panel" role="tabpanel" id={`${id}-panel-${tab}`} aria-labelledby={`${id}-tab-${tab}`}>
+          <div className="entry-intro">
+            <h2>{tab === 'import' ? 'Your readings, together' : 'Record a reading'}</h2>
+            <p>{tab === 'import'
+              ? 'Import a sensor export with its original timestamps. Review the options below before uploading.'
+              : 'Use the value and time shown on your meter or sensor app. A single reading adds to your history; forecasting needs two hours of readings.'}</p>
+          </div>
           {me.isError ? <ErrorState error={me.error} title="Your account could not be loaded." onRetry={() => void me.refetch()} /> : null}
           {me.isPending ? <Skeleton label="Loading" rows={4} /> : null}
           {me.data ? tab === 'import' ? <ImportForm /> : <ReadingForm me={me.data} /> : null}
@@ -517,9 +525,9 @@ export function AddDataPage() {
           <div className="choices">
             <PhoneChoice headingLevel={3} />
             {me.data && me.data.readings.count === 0 ? (
-              <div className="choice-more">
-                <h3 className="choice-more-title">Just looking?</h3>
-                <p className="muted">Load 48 hours of readings from one person, ending now. Delete them any time in Settings.</p>
+              <div className="choice-more sample-choice">
+                <h3 className="choice-more-title">Explore without your own readings</h3>
+                <p className="muted">Sample data is not your glucose. Load a 48-hour example ending now; you can delete it in Settings.</p>
                 <div className="choice-actions">
                   <SampleDataButton />
                 </div>

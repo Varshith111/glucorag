@@ -57,7 +57,7 @@ Build the website once (output goes to `glucorag/api/static/`), then start the s
 GLUCORAG_MODEL_PATH=models/shanghai-v1 GLUCORAG_SIM_REPORT=reports/sim/report.json glucorag-serve
 # GLUCORAG_MODEL_PATH=models serves whichever version models/CURRENT names
 ```
-Open **http://127.0.0.1:8000/ui/** and choose **Create account**. Each person gets their own forecast:
+Open **http://127.0.0.1:8000/ui/** and choose **Use the website** to create an account, or **Get the Android app** for phone-only use without an account or server. Each website account gets its own forecast:
 1. **Sign up** with an email and a password of at least 10 characters, and confirm you understand it is a research prototype.
 2. **About you:** diabetes type, age, sex and BMI (worked out from height and weight by default, or typed). These are the model's static inputs. Choose mg/dL or mmol/L.
 3. **Add your data.** The recommended way is **Live from your phone**: get the phone app (**Get the phone app**, `/ui/help/phone`) and **Connect a phone** (the pairing QR opens right there). Or:
@@ -117,12 +117,39 @@ docker compose -f docker/compose.yaml up --build
 # then open http://localhost:8000/ui/ ; GLUCORAG_ALLOW_SIGNUP=false closes self-signup
 ```
 
+**Render free-demo packaging:** `docker/Dockerfile.render` builds the website, CPU inference service
+and APK download endpoints. Use an allowlisted build directory containing `web/` (without
+`node_modules`), `glucorag/` (without caches/static output), `pyproject.toml`, `README.md`,
+`models/shanghai-v1/`, `reports/sim/report.json`, and `installers/` copied from
+`dist/installers/`; copy the Render Dockerfile there as `Dockerfile`. Do not upload local
+databases, raw datasets, `.env` files or signing keys. Route HTTPS to port8000, set the health
+check to `/healthz`, and set `GLUCORAG_PUBLIC_URL` to the assigned HTTPS origin.
+Secure cookies are enabled. The free service has no persistent disk: accounts and readings
+can disappear on restart/redeploy, and idle instances may sleep. Use synthetic data only.
+The `glucorag-phone-demo.apk` and `glucorag-wear-demo.apk` installers use the shared development
+certificate for sideloaded demonstrations, not production distribution; checksums accompany them.
+
+Live mentor demo: https://glucorag-mentor-demo.onrender.com/ui/
+Phone installer: https://glucorag-mentor-demo.onrender.com/download/phone.apk
+Wear OS installer: https://glucorag-mentor-demo.onrender.com/download/watch.apk
+Render service `srv-dc600p56e07s73cberfg` uses the isolated
+`deploy/render-demo-20261129` branch (deployment commit `96f60f6`), with automatic deploys disabled.
+Verified public signup, profile setup, sample-data forecasting, health and APK checksums.
+
 ## Phone and watch (Wear OS)
-A **phone app** receives readings live from Juggluco or xDrip+ and uploads them; a **watch app**
-(Galaxy Watch4 Classic, Wear OS 6) shows your current value, the next hour and alerts as watch-face
-complications, a tile and an app. Run the server on your home network
-(`GLUCORAG_HOST=0.0.0.0 glucorag-serve`), then on the website open Settings > Connected devices >
-Connect a phone and scan the QR code with the phone app. The website's help pages
+The **phone app** receives readings live from Juggluco or xDrip+ and computes forecasts and alerts
+on the phone. Choose **Use on this phone only** for offline use without an account or server.
+The **watch app** can compute forecasts locally from clearly labelled **simulated readings** without
+the phone app running. Open **Watch settings**, save your profile, then **Start simulation**.
+**Compute on Phone** delegates that simulation to a reachable paired phone; **Compute on Watch**
+returns it to the watch. The watch delivers simulation alerts in both modes. **Use phone-fed source**
+instead displays the phone's personal forecast through complications, a tile and the app.
+This is not standalone CGM acquisition: the Galaxy Watch4 Classic's built-in sensors cannot
+measure glucose, and a real sensor-to-watch integration has not been verified. Initial watch
+provisioning/pairing may still require a phone. See `android/README.md` for mode and battery limits.
+To also see readings on the website, run a server on your home network
+(`GLUCORAG_HOST=0.0.0.0 glucorag-serve`), then open Settings > Connected devices >
+Connect a phone on the website and scan the QR code with the phone app. The website's help pages
 (`/ui/help/phone`, `/ui/help/watch`) walk through getting and installing both apps. Build,
 install and set-up steps: `android/README.md`.
 

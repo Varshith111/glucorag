@@ -62,7 +62,7 @@ jobs:
           packages: ''
       - run: >-
           ./gradlew
-          :shared:testDebugUnitTest :phone:testDebugUnitTest :wear:testDebugUnitTest
+          :shared:testDebugUnitTest :inference:testDebugUnitTest :phone:testDebugUnitTest :wear:testDebugUnitTest
           :phone:lintDebug :wear:lintDebug
           :phone:assembleDebug :wear:assembleDebug
 

@@ -69,7 +69,7 @@ export function Layout() {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <div className="shell">
+      <div className={`shell ${clinician ? 'shell-clinical' : 'shell-person'}`}>
         <aside className="rail">
           <Wordmark />
           <nav aria-label="Main" className="rail-navs">
