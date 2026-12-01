@@ -3,13 +3,13 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useMe, useMeAccuracy, useMeAlerts, useMeHistory, useMeStatus } from '../api/hooks';
 import type { MeAccuracy, MeHistory, MeInfo, MeStatus, StoredAlert } from '../api/types';
-import { useAccount } from '../auth/context';
 import { AddDataChoices } from '../components/AddDataChoices';
 import { GlucoseFigure } from '../components/GlucoseFigure';
 import { ForecastTable } from '../components/ForecastTable';
+import { ForecastExplanation } from '../components/ForecastExplanation';
+import { SupportedRanges } from '../components/HistoryInsights';
 import { PageHeader } from '../components/PageHeader';
 import { PersonAlerts } from '../components/PersonAlerts';
-import { RangesSummary } from '../components/RangesSummary';
 import { Readout } from '../components/Readout';
 import { ErrorState, Skeleton } from '../components/States';
 import { StatusIcon } from '../components/StatusIcon';
@@ -19,11 +19,11 @@ import { todayMode } from '../lib/access';
 import { accuracyLine } from '../lib/accuracy';
 import { buildFan, mergeChartRows, readingSeries } from '../lib/forecast';
 import { noForecastDetail, personStatus, type PersonStatus } from '../lib/personStatus';
-import { sourcePhrase } from '../lib/source';
+import { summarizeWindow } from '../lib/stats';
 import { HOUR, formatElapsed, formatWhen, parseApiTime, tryParseApiTime } from '../lib/time';
-import { timeInRanges } from '../lib/tir';
 import { formatGlucose } from '../lib/units';
 import { warmup } from '../lib/warmup';
+import '../styles/insights.css';
 
 // 3 h of readings + the 1 h forecast: the answer gets a quarter of the width, and the trend
 // that produced it stays visible. Longer windows live on History.
@@ -75,7 +75,11 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
   const row = s.status;
   const p = personStatus(s, unit);
   const now = tryParseApiTime(s.now);
-  const accuracyText = accuracy ? accuracyLine(accuracy, unit) : null;
+  const accuracyText = accuracy ? accuracyLine({
+    ...accuracy,
+    workspace: accuracy.workspace ?? me.workspace,
+    provenance: accuracy.provenance ?? me.provenance,
+  }, unit) : null;
 
   const view = useMemo(() => {
     const readings = history.readings.map((r) => ({ t: parseApiTime(r.timestamp), v: r.glucose_mg_dl }));
@@ -91,8 +95,11 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
     const fan = showFan && s.prediction ? buildFan(s.prediction, atT0) : [];
     const end = Math.max(last ?? 0, fan[fan.length - 1]?.t ?? 0);
     const start = (last ?? end) - CHART_HOURS * HOUR;
-    const tir = last !== null ? timeInRanges(readings, last - 24 * HOUR, last) : null;
-    return { rows: mergeChartRows(series.filter((r) => r.t >= start), fan), start, end, t0, fan: fan.length > 0, tir, warm, last };
+    const lastEpoch = row.last_reading ? Date.parse(row.last_reading) : NaN;
+    const summary = Number.isFinite(lastEpoch)
+      ? summarizeWindow(history.readings.map((r) => ({ t: Date.parse(r.timestamp), v: r.glucose_mg_dl })), lastEpoch - 24 * HOUR, lastEpoch)
+      : null;
+    return { rows: mergeChartRows(series.filter((r) => r.t >= start), fan), start, end, t0, fan: fan.length > 0, summary, warm, last };
   }, [history, row.last_reading, s, p.pastForecast]);
 
   const warmText = noForecastDetail(p, s, view.warm);
@@ -139,6 +146,8 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
         </div>
       </section>
 
+      <ForecastExplanation me={me} status={s} warmText={warmText} />
+
       {s.prediction && view.fan ? (
         <details className="sheet-section disclosure-section">
           <summary>{s.fresh ? 'Forecast in detail' : `Forecast made at ${formatWhen(view.t0, now)}, in detail`}</summary>
@@ -156,9 +165,9 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
 
       <div className="today-support">
       <section className="sheet-section" aria-labelledby="tir-heading">
-        <h2 id="tir-heading">Time in ranges, last 24 hours</h2>
-        {view.tir ? (
-          <RangesSummary tir={view.tir} unit={unit} windowLabel="the last 24 hours" />
+        <h2 id="tir-heading">Estimated time in ranges, last 24 hours</h2>
+        {view.summary ? (
+          <SupportedRanges summary={view.summary} unit={unit} />
         ) : (
           <p className="muted">No readings in the last 24 hours of your data.</p>
         )}
@@ -200,7 +209,6 @@ function TodaySkeleton() {
 }
 
 export function TodayPage() {
-  const account = useAccount();
   const { paused } = useRefresh();
   const me = useMe();
   const hasReadings = me.data ? todayMode(me.data.readings.count) === 'forecast' : false;
@@ -209,8 +217,8 @@ export function TodayPage() {
   const alerts = useMeAlerts(ALERTS_SHOWN, paused, hasReadings);
   const accuracy = useMeAccuracy(paused, hasReadings);
 
-  const last = status.data?.status.last_reading ?? null;
-  const source = me.data ? sourcePhrase(account.email, last) : null;
+  const source = me.data?.provenance?.latest_source;
+  const synthetic = me.data?.workspace === 'demo' || me.data?.provenance?.synthetic;
   const minutes = status.data?.status.minutes_since_last ?? null;
   const updatedAt = Math.max(status.dataUpdatedAt, history.dataUpdatedAt);
 
@@ -220,7 +228,8 @@ export function TodayPage() {
         <div className="today-source">
           <p className="num">
             {minutes !== null ? `Last reading ${ago(minutes)}` : 'Loading your latest reading'}
-            {source ? `, ${source}` : ''}
+            {source ? ` · Source: ${source}` : ' · Source not recorded'}
+            {synthetic ? ' · Synthetic data' : ''}
           </p>
           <Link className="button button-primary" to="/add">
             <Plus {...ICON} />

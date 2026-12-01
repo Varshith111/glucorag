@@ -8,6 +8,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { ClockStatus } from './PageHeader';
 import { ICON, NAV_ICON } from './icon';
 import { RefreshContext, type RefreshState } from './refresh';
+import { WorkspaceStatus } from './WorkspaceStatus';
 
 interface NavItem {
   to: string;
@@ -103,6 +104,7 @@ export function Layout() {
         <ResearchNotice className="notice-bar" />
 
         <main id="main" className="main" tabIndex={-1}>
+          {!clinician ? <WorkspaceStatus /> : null}
           <ErrorBoundary key={location.pathname}>
             <Outlet />
           </ErrorBoundary>

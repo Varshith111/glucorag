@@ -71,6 +71,13 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         app.state.session_days = cfg.session_days
         app.state.import_max_days = cfg.import_max_days
         app.state.public_url = cfg.public_url
+        app.state.deployment = {
+            "temporary_storage": cfg.temporary_storage,
+            "notice": cfg.storage_notice or (
+                "This temporary deployment may reset stored data. Export readings you want to keep."
+                if cfg.temporary_storage else None
+            ),
+        }
         app.state.phone_apk_path = cfg.phone_apk_path
         app.state.watch_apk_path = cfg.watch_apk_path
         app.state.model_path = resolve_artifact(cfg.model_path or "")

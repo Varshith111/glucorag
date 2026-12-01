@@ -83,7 +83,7 @@ export function Readout({
                 {point ? (
                   <>
                     <span className="visually-hidden">
-                      {audience === 'person' ? 'Likely range: ' : `Band ${bandName}: `}
+                      {audience === 'person' ? 'Model range: ' : `Band ${bandName}: `}
                     </span>
                     {formatGlucose(point.low, unit)}–{formatGlucose(point.high, unit)}
                   </>
@@ -98,8 +98,8 @@ export function Readout({
       {bandName ? (
         <p className="caption">
           {audience === 'person'
-            ? 'Values are the most likely level; the range under each is where you will probably be.'
-            : `Values are the median forecast; ranges are the ${bandName} band the alerts use.`}
+            ? `Values are median estimates; ranges show model quantiles ${bandName}, not guaranteed outcomes or validated probabilities.`
+            : `Values are the median forecast; ranges are the nominal ${bandName} band the alerts use, not calibrated probability guarantees.`}
         </p>
       ) : null}
     </div>

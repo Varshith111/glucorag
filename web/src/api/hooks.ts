@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useApi } from '../auth/context';
 import type { AlertQuery } from './types';
+import { useRefresh } from '../components/refresh';
 
 /** Staff pages refresh every 15 s. */
 export const REFRESH_MS = 15_000;
@@ -104,10 +105,12 @@ export const ME_KEY = 'me';
 
 export function useMe(enabled = true) {
   const api = useApi();
+  const { paused } = useRefresh();
   return useQuery({
     queryKey: [ME_KEY, 'info'],
     queryFn: ({ signal }) => api.me(signal),
     enabled,
+    refetchInterval: paused ? false : PERSON_REFRESH_MS,
   });
 }
 

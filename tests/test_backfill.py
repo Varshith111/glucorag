@@ -1,10 +1,11 @@
 from datetime import timedelta
 
+import pytest
 from _runtime import STEP, T0, ManualClock, profile, tiny_artifact
 
 from glucorag.core.storage import Storage
 from glucorag.inference.engine import ForecastEngine
-from glucorag.service import GlucoseService, ServiceConfig
+from glucorag.service import DataClock, GlucoseService, ServiceConfig
 
 # Constant forecast: q0.25 = 60 mg/dL at every horizon -> a hypo flag on every forecast.
 HYPO = [40, 50, 60, 90, 120, 130, 140]
@@ -78,3 +79,69 @@ def test_backfill_rejects_like_live_ingest_but_not_for_ordering(tmp_path):
         "warming_up": 1, "already_present": 1,
     }
     assert result.added == 1
+
+
+def test_preview_does_not_change_storage_caches_or_clock(tmp_path):
+    svc = _svc(tmp_path)
+    svc.backfill("p1", _rows(0, 12), source="manual")
+    before = (svc.storage.readings("p1"), svc.storage.predictions("p1"),
+              svc.storage.alerts("p1"), svc.buffer.history("p1"),
+              svc.dedup.active_types("p1"), svc.clock.now())
+    result = svc.backfill("p1", _rows(0, 16), source="import", preview=True)
+    assert result.added == 4 and result.outcomes["already_present"] == 12
+    assert svc.storage.import_batches("p1") == []
+    assert before == (svc.storage.readings("p1"), svc.storage.predictions("p1"),
+                      svc.storage.alerts("p1"), svc.buffer.history("p1"),
+                      svc.dedup.active_types("p1"), svc.clock.now())
+
+
+@pytest.mark.parametrize("operation", ["import", "undo", "demo", "account"])
+def test_failed_mutations_roll_back_storage_and_runtime(tmp_path, monkeypatch, operation):
+    svc = _svc(tmp_path)
+    svc.clock = DataClock()
+    user = svc.storage.create_user("a@example.com", "hash", "person", "p1")
+    svc.backfill("p1", _rows(0, 12), source="manual")
+    svc.backfill("p1", _rows(12, 4), source="import", batch_id="batch")
+    before = (svc.storage.readings("p1"), svc.storage.predictions("p1"),
+              svc.storage.alerts("p1"), svc.storage.import_batches("p1"),
+              svc.buffer.history("p1"), svc.dedup.active_types("p1"),
+              svc.buffer.first_seen("p1"), svc.clock.now())
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("injected persistence failure")
+
+    with monkeypatch.context() as patch:
+        if operation == "account":
+            patch.setattr(svc.storage, "delete_user", fail)
+        else:
+            patch.setattr(svc.storage, "insert_prediction", fail)
+        with pytest.raises(RuntimeError, match="injected persistence failure"):
+            if operation == "import":
+                svc.backfill("p1", _rows(16, 4), source="import", batch_id="failed")
+            elif operation == "undo":
+                svc.undo_import("p1", "batch")
+            elif operation == "demo":
+                svc.replace_demo(profile(), _rows(24, 12))
+            else:
+                svc.delete_account(user)
+    assert svc.is_registered("p1")
+    assert svc.storage.user_by_id(user.id) is not None
+    assert before == (svc.storage.readings("p1"), svc.storage.predictions("p1"),
+                      svc.storage.alerts("p1"), svc.storage.import_batches("p1"),
+                      svc.buffer.history("p1"), svc.dedup.active_types("p1"),
+                      svc.buffer.first_seen("p1"), svc.clock.now())
+    # Retrying must not see phantom readings or lose the pre-existing cooldown.
+    assert svc.backfill("p1", _rows(16, 1)).added == 1
+    assert len(svc.storage.alerts("p1")) == len(before[2])
+
+
+def test_backfill_replay_preserves_alert_clears_before_new_rows(tmp_path):
+    svc = _svc(tmp_path)
+    svc.backfill("p1", _rows(0, 8))
+    # Being already low clears this predictive alert; a later onset must alert again.
+    svc.ingest("p1", T0 + 8 * STEP, 60)
+    assert svc.dedup.active_types("p1") == []
+    svc.backfill("p1", _rows(9, 1))
+    assert [a.t_raised for a in svc.storage.alerts("p1")] == [
+        T0 + 7 * STEP, T0 + 9 * STEP,
+    ]

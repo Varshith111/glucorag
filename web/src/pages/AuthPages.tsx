@@ -73,7 +73,7 @@ export function SignUpPage() {
       }
     >
       <h1>Create account</h1>
-      <p className="auth-lede">Your readings and forecasts stay in this account. You can export or delete them any time.</p>
+      <p className="auth-lede">Explore glucose forecasts and export or delete your readings. This research service is not a permanent health record: demonstration hosting may lose stored data on restart or deployment. Keep your original readings.</p>
       <form ref={formRef} className="form" onSubmit={(e) => void onSubmit(e)} noValidate>
         <Field id={`${id}-email`} label="Email" error={errors.email}>
           <input

@@ -47,7 +47,7 @@ export function GlucoseFigure({ rows, start, end, t0, t0Label, hypo, hyper, unit
         {withFan ? (
           <>
             <span className="key key-median">{PERSON_RIBBONS.median}</span>
-            <span className="key ribbon-inner">Likely, {PERSON_RIBBONS.inner}</span>
+            <span className="key ribbon-inner">{PERSON_RIBBONS.inner}</span>
             <span className="key ribbon-mid">{PERSON_RIBBONS.mid}</span>
             <span className="key ribbon-outer">{PERSON_RIBBONS.outer}</span>
           </>
@@ -56,6 +56,7 @@ export function GlucoseFigure({ rows, start, end, t0, t0Label, hypo, hyper, unit
           Lines at {formatGlucose(hypo, unit)} and {formatGlucose(hyper, unit)} {unit}; backgrounds show the glucose zones.
         </span>
       </figcaption>
+      {withFan ? <p className="caption">Shaded ranges show nominal model quantiles, not validated probabilities or guaranteed outcomes.</p> : null}
     </figure>
   );
 }

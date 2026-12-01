@@ -61,13 +61,16 @@ Open **http://127.0.0.1:8000/ui/** and choose **Use the website** to create an a
 1. **Sign up** with an email and a password of at least 10 characters, and confirm you understand it is a research prototype.
 2. **About you:** diabetes type, age, sex and BMI (worked out from height and weight by default, or typed). These are the model's static inputs. Choose mg/dL or mmol/L.
 3. **Add your data.** The recommended way is **Live from your phone**: get the phone app (**Get the phone app**, `/ui/help/phone`) and **Connect a phone** (the pairing QR opens right there). Or:
-   - import a FreeStyle LibreView, Dexcom Clarity or generic CSV export (time zone detected from the browser; unit and date order auto-detected and overridable);
-   - load a 48-hour sample trace (also on the Add data page);
+   - preview a FreeStyle LibreView, Dexcom Clarity or generic CSV export before saving (time zone, unit and date order are shown); **Undo this import** removes only that batch’s new readings and rebuilds forecasts;
+   - open the isolated **Demo workspace** and load a 48-hour steady-day, after-meal-rise or overnight-low scenario; resetting it never deletes personal readings;
    - type readings in one at a time.
 
    Forecasts start after 2 hours of readings. Imports may include earlier readings than ones already there; forecasts and alerts are recalculated from the earliest new reading.
-4. **Today** shows the current value and trend, the next hour as a forecast band, and a plain sentence ("198 mg/dL, steady. Likely about 185 in 30 min.", "Heading below 70 in about 25 min (could reach 68).", "In range for the next hour."). Once 20 forecasts can be checked against later readings, one line says how close the 30-minute forecast usually came over the last 7 days. **History** shows 24 h to 14 days, time in ranges, average, GMI and variability.
+4. **Today** shows reading source, age, trend and nominal model forecast ranges—not guaranteed probabilities. Accuracy shows actual matched forecast count and evaluation dates, with synthetic results labelled. **History** includes coverage-aware time in ranges, average, variability, GMI only with 14 days of evidence and at least 70% estimated coverage, and nonoverlapping week comparisons. **Print / Save PDF** creates a mentor report with the selected chart, sources, timestamps, annotations and limitations.
 5. **Settings:** profile, alert sensitivity (standard, cautious or very cautious band), units, CSV export, password change, deleting readings, deleting the account (password required).
+6. **Daily context** on Add data records meals, exercise, sleep, symptoms and medication events. Notes appear alongside History for their selected period; they do not enter the forecast model or provide treatment advice.
+
+The browser selects `personal` or `demo` with `X-GlucoRAG-Workspace`; the server derives the owned dataset from the authenticated account. Phone bearer uploads remain personal-only. Provenance is stored with readings and included in CSV exports. Explicitly synthetic CSVs are refused in personal mode: switch to demo before importing them. Legacy readings have unknown provenance; do not interpret them as verified sensor readings.
 
 **Clinician accounts** see the ward, patient, alert, model and system pages instead. Self-signup never creates them; an operator does:
 ```bash
@@ -104,6 +107,7 @@ Everything except `/healthz`, `/downloads`, `/download/*`, `/ui/`, register, log
 **Main settings (`GLUCORAG_*`):**
 - `MODEL_PATH`, `DB_PATH`, `SIM_REPORT`, `API_KEYS` (optional, comma-separated)
 - `ALLOW_SIGNUP` (default true), `COOKIE_SECURE` (unset = only over HTTPS), `SESSION_DAYS` (14), `IMPORT_MAX_DAYS` (30: an import keeps the last N days of its file)
+- `TEMPORARY_STORAGE` (default false), `STORAGE_NOTICE` (optional): disclose ephemeral hosting to signed-in users. The Render demo image sets `GLUCORAG_TEMPORARY_STORAGE=true`; this warning does not provide persistence or backups.
 - `PUBLIC_URL` (optional): the address phones use to reach the server, put in pairing QR codes, e.g. `http://192.168.1.20:8000`
 - `PHONE_APK`, `WATCH_APK` (optional): paths to the phone and watch app files, offered at `/download/phone.apk` and `/download/watch.apk` and linked from the website's help pages; unset = the help pages point to the project's GitHub releases
 - `CLOCK` (`wall` or `data`)

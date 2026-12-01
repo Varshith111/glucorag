@@ -173,26 +173,26 @@ types: TrendingUp (hyper), TrendingDown (hypo), WifiOff (data gap).
   about 185 in 30 min.", then "Collecting readings.", "No current forecast.", "No readings yet.". A
   high-severity flag fills it with the zone fill (`.is-urgent.tone-hypo|hyper`); otherwise it stays
   ink. Below it, `.status-detail` lists the other likely lows/highs ("High likely in about 45 min
-  (could reach 205 mg/dL).") and, under the readout, one caption on how close the 30-minute forecast
-  usually was. People never read "band", "edge" or quantile names; the forecast table speaks in
-  chances ("1 in 4 chance below"). Wording never contradicts the coloured value
-  (`src/lib/personStatus.ts`).
+  (could reach 205 mg/dL).") and, under the readout, the 30-minute forecast's median absolute
+  error, with actual matched count, dates and synthetic context. Forecast tables and ribbons
+  label nominal quantiles explicitly, without claiming calibrated probabilities or guaranteed outcomes.
+  Wording never contradicts the coloured value (`src/lib/personStatus.ts`).
 - **Today readout.** The largest value is the latest reading, with its age and trend adjacent.
   In 30 min and In 60 min are smaller and explicitly labelled. The forecast-status sentence and
   accuracy context follow the readout; urgent, stale and warmup states retain their original semantics.
 - **Today chart.** A titled chart shares the primary surface with the readout, covering the last
   3 h plus the next hour. Old data says "Forecast made at …", never "Now". Time in ranges and
   alerts sit in a subdued supporting region, two columns on wide screens and stacked otherwise.
-- **History.** Time-window radios and the selected date span share a control strip. The chart
-  comes first, then a tinted statistical summary with explanations, ranges and alerts.
+- **History.** Time-window controls precede a printable mentor report: provenance, chart, event
+  annotations, coverage-aware summaries, adjacent-week comparisons, evaluation and limitations.
 - **Welcome.** A static 124 mg/dL example is explicitly labelled "Illustration, not live data".
   The solid measurement line and blue forecast fan have a plain-language caption. Separate website
   and Android paths preserve offline phone use; watch guidance distinguishes simulation from CGM data.
 - **Add-data choices.** "Live from your phone" is a pale-blue connection region, with Get the
   phone app (`/help/phone`) and Connect a phone, which opens pairing in place. Import, manual
-  entry and sample data have separate explanations. The sample is visibly described as not the
-  person's glucose and remains restricted to empty accounts. Add data's existing keyboard-operated
-  tabs retain their URL state and all validation/import options.
+  entry and demo scenarios have separate explanations. The demo workspace has persistent synthetic
+  labels and never replaces personal data. Add data retains keyboard tabs, adds a non-mutating
+  import preview and batch undo, and supports contextual event notes.
 - **Install help.** `/help/phone` and `/help/watch` are public routes in the setup frame with a
   Back link, numbered installation steps, and download/release fallbacks. Phone-only forecasting
   does not require a server. Watch guidance explicitly distinguishes simulated Watch computation,

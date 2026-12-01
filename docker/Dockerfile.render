@@ -28,6 +28,7 @@ ENV GLUCORAG_HOST=0.0.0.0 \
     GLUCORAG_PHONE_APK=/app/installers/glucorag-phone-demo.apk \
     GLUCORAG_WATCH_APK=/app/installers/glucorag-wear-demo.apk \
     GLUCORAG_COOKIE_SECURE=true \
+    GLUCORAG_TEMPORARY_STORAGE=true \
     PYTHONUNBUFFERED=1
 EXPOSE 8000
 # Free Render demo: SQLite is ephemeral. Use synthetic data only.

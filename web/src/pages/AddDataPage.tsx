@@ -5,15 +5,16 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api/errors';
 import { ME_KEY, useMe } from '../api/hooks';
 import type { CycleResult, ImportDates, ImportResult, ImportUnit, MeInfo, RejectedReading, Unit } from '../api/types';
-import { useAccount, useApi } from '../auth/context';
+import { useApi } from '../auth/context';
 import { PhoneChoice, SampleDataButton } from '../components/AddDataChoices';
 import { Field, FieldError } from '../components/Field';
 import { PageHeader } from '../components/PageHeader';
 import { ErrorState, Skeleton } from '../components/States';
 import { ICON } from '../components/icon';
+import { EventTimeline } from '../components/EventTimeline';
+import { ImportBatches } from '../components/ImportBatches';
 import { describedBy } from '../lib/aria';
 import { fmtInt } from '../lib/format';
-import { rememberSource } from '../lib/source';
 import { formatDateTime, formatWhen, epochToWall, tryParseApiTime } from '../lib/time';
 import { detectTimeZone, timeZoneOptions } from '../lib/timezone';
 import { UNITS, formatGlucoseUnit, parseGlucose } from '../lib/units';
@@ -70,7 +71,6 @@ function outcomeLine(r: CycleResult): string {
 
 function ReadingForm({ me }: { me: MeInfo }) {
   const api = useApi();
-  const account = useAccount();
   const queryClient = useQueryClient();
   const id = useId();
   const valueRef = useRef<HTMLInputElement>(null);
@@ -105,7 +105,6 @@ function ReadingForm({ me }: { me: MeInfo }) {
         glucose: Number(value.trim().replace(',', '.')),
         unit,
       });
-      rememberSource(account.email, 'manual', result.timestamp);
       await queryClient.invalidateQueries({ queryKey: [ME_KEY] });
       const at = tryParseApiTime(result.timestamp);
       setDone({
@@ -233,9 +232,8 @@ function ImportSummary({ r }: { r: ImportResult }) {
       {r.date_ambiguous ? (
         <p className="import-note">
           Dates in this file could be read day first or month first. They were read{' '}
-          {r.date_order === 'dmy' ? 'day first' : 'month first'}, which ends nearest to today. If that is wrong, delete
-          these readings in Settings, then import again with Date order set to{' '}
-          {r.date_order === 'dmy' ? 'Month first' : 'Day first'}.
+          {r.date_order === 'dmy' ? 'day first' : 'month first'}. If that is wrong, use Undo this import below,
+          then preview again with an explicit date order. Other readings will be kept.
         </p>
       ) : null}
       <dl className="count-list">
@@ -270,7 +268,6 @@ function ImportSummary({ r }: { r: ImportResult }) {
 
 function ImportForm() {
   const api = useApi();
-  const account = useAccount();
   const queryClient = useQueryClient();
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -286,9 +283,14 @@ function ImportForm() {
   const [formatError, setFormatError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [preview, setPreview] = useState<ImportResult | null>(null);
+  const [previewKey, setPreviewKey] = useState('');
+  const selectionKey = `${file?.name}:${file?.lastModified}:${tz}:${unit}:${dates}`;
+  const validPreview = preview !== null && previewKey === selectionKey;
 
   function choose(f: File | null | undefined) {
     setResult(null);
+    setPreview(null);
     setFormatError(false);
     if (!f) return;
     if (f.size > MAX_BYTES) {
@@ -318,10 +320,15 @@ function ImportForm() {
     setFormatError(false);
     setResult(null);
     try {
-      const r = await api.importFile(await file.text(), tz.trim() || detected, unit, dates);
-      setResult(r);
-      if (r.accepted) rememberSource(account.email, 'import', r.last);
-      await queryClient.invalidateQueries({ queryKey: [ME_KEY] });
+      const r = await api.importFile(await file.text(), tz.trim() || detected, unit, dates, !validPreview);
+      if (!validPreview) {
+        setPreview(r);
+        setPreviewKey(selectionKey);
+      } else {
+        setResult(r);
+        setPreview(null);
+        await queryClient.invalidateQueries({ queryKey: [ME_KEY] });
+      }
     } catch (err) {
       setError(errorMessage(err));
       setFormatError(err instanceof ApiError && err.status === 422);
@@ -450,9 +457,17 @@ function ImportForm() {
         </div>
       ) : null}
 
+      {validPreview && preview ? <section className="import-preview" aria-label="Import preview">
+        <h3>Review before saving</h3>
+        <p>No readings have been saved. {preview.accepted} new readings; {preview.already_present} already present.</p>
+        <p>Dates: {preview.date_order}; source units: {preview.unit}; time zone: {tz}.</p>
+        <p>{formatDateTime(tryParseApiTime(preview.first))} to {formatDateTime(tryParseApiTime(preview.last))}</p>
+        {preview.date_ambiguous ? <p role="alert">These dates are ambiguous. Choose Day first or Month first above, then preview again before saving.</p> : null}
+        <table><thead><tr><th>Interpreted time</th><th>Glucose (mg/dL)</th><th>Status</th></tr></thead><tbody>{preview.preview_readings?.map((r, i) => <tr key={`${r.timestamp}-${i}`}><td>{formatDateTime(tryParseApiTime(r.timestamp))}</td><td>{r.glucose_mg_dl}</td><td>{r.already_present ? 'Already present' : 'New'}</td></tr>)}</tbody></table>
+      </section> : null}
       <div className="form-actions">
-        <button type="submit" className="button button-primary" disabled={busy}>
-          {busy ? 'Importing' : 'Import file'}
+        <button type="submit" className="button button-primary" disabled={busy || (validPreview && Boolean(preview?.date_ambiguous) && dates === 'auto')}>
+          {busy ? 'Processing file' : validPreview ? 'Save these readings' : 'Preview import'}
         </button>
       </div>
       <div role="status">{result ? <ImportSummary r={result} /> : null}</div>
@@ -524,10 +539,10 @@ export function AddDataPage() {
           <h2 id={`${id}-more`}>More ways to add data</h2>
           <div className="choices">
             <PhoneChoice headingLevel={3} />
-            {me.data && me.data.readings.count === 0 ? (
+            {me.data ? (
               <div className="choice-more sample-choice">
                 <h3 className="choice-more-title">Explore without your own readings</h3>
-                <p className="muted">Sample data is not your glucose. Load a 48-hour example ending now; you can delete it in Settings.</p>
+                <p className="muted">Explore a separate synthetic workspace. Your personal readings stay unchanged.</p>
                 <div className="choice-actions">
                   <SampleDataButton />
                 </div>
@@ -535,6 +550,8 @@ export function AddDataPage() {
             ) : null}
           </div>
         </section>
+        <ImportBatches />
+        <EventTimeline />
       </div>
     </>
   );

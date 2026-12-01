@@ -19,7 +19,6 @@ import { describeDevice } from '../lib/devices';
 import { saveBlob } from '../lib/download';
 import { quantileIndex, sortForecast } from '../lib/forecast';
 import { fmtInt } from '../lib/format';
-import { forgetSource } from '../lib/source';
 import { formatDateTime, formatWhen, tryParseApiTime } from '../lib/time';
 import { UNITS, formatGlucose } from '../lib/units';
 
@@ -28,19 +27,19 @@ const SENSITIVITIES: { key: Sensitivity; label: string; q: [number, number]; tex
     key: 'standard',
     label: 'Standard',
     q: [0.25, 0.75],
-    text: 'Warns when the likely half of outcomes reaches a low or a high. The fewest warnings; some arrive later.',
+    text: 'Uses the inner model quantiles (q0.25 and q0.75) to flag a low or high threshold crossing.',
   },
   {
     key: 'cautious',
     label: 'Cautious',
     q: [0.1, 0.9],
-    text: 'Warns when 8 in 10 outcomes could reach a low or a high. Earlier warnings, and more of them.',
+    text: 'Uses wider model quantiles (q0.10 and q0.90), which can flag threshold crossings that Standard does not.',
   },
   {
     key: 'very_cautious',
     label: 'Very cautious',
     q: [0.02, 0.98],
-    text: 'Warns when almost any outcome, 96 in 100, could reach a low or a high. The earliest warnings, including many that will not happen.',
+    text: 'Uses the outer model quantiles (q0.02 and q0.98), which can flag additional threshold crossings. An alert does not mean the event will happen.',
   },
 ];
 
@@ -158,8 +157,8 @@ function SensitivitySection({ me }: { me: MeInfo }) {
       <div className="settings-head">
         <h2 id="sensitivity-heading">Alert sensitivity</h2>
         <p className="muted">
-          How likely a low (at or below {lowLine}) or a high (at or above {highLine} {unit}) must be before you are warned. A
-          more cautious setting warns earlier and more often.
+          Which model quantiles are checked for a low (at or below {lowLine}) or a high (at or above {highLine} {unit}).
+          Wider ranges can produce more alerts; these settings do not specify validated probabilities or guarantee earlier warnings.
         </p>
       </div>
       <form className="form" onSubmit={(e) => void submit(e)}>
@@ -293,7 +292,6 @@ function DataSection({ me }: { me: MeInfo }) {
     setError(null);
     try {
       await api.deleteReadings();
-      forgetSource();
       await queryClient.invalidateQueries({ queryKey: [ME_KEY] });
       setConfirm(false);
       navigate('/setup/data');

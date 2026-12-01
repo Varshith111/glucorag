@@ -1,18 +1,19 @@
+import { useQuery } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMe, useMeAlerts, useMeHistory, useMeStatus } from '../api/hooks';
+import { ME_KEY, useMe, useMeAccuracy, useMeAlerts, useMeHistory, useMeStatus } from '../api/hooks';
+import { useApi } from '../auth/context';
 import { GlucoseFigure } from '../components/GlucoseFigure';
 import { PageHeader } from '../components/PageHeader';
 import { PersonAlerts } from '../components/PersonAlerts';
-import { RangesSummary } from '../components/RangesSummary';
+import { SupportedRanges, WeekComparisonPanel, WindowStatistics } from '../components/HistoryInsights';
+import { ForecastEvaluation, MentorReportHeader, ReportEvents } from '../components/MentorReport';
 import { ErrorState, Skeleton } from '../components/States';
 import { useRefresh } from '../components/refresh';
 import { mergeChartRows, readingSeries } from '../lib/forecast';
-import { fmtNumber } from '../lib/format';
-import { coveragePercent, glucoseStats } from '../lib/stats';
-import { HOUR, formatDateTime, parseApiTime, tryParseApiTime } from '../lib/time';
-import { timeInRanges } from '../lib/tir';
-import { formatGlucose } from '../lib/units';
+import { summarizeWindow, weekComparison } from '../lib/stats';
+import { HOUR, epochToWall, formatDateTime, tryParseApiTime } from '../lib/time';
+import '../styles/insights.css';
 
 const WINDOWS = [
   { hours: 24, label: '24 h', long: 'the last 24 hours' },
@@ -39,37 +40,44 @@ function WindowControl({ value, onChange }: { value: Window; onChange: (w: Windo
 }
 
 export function HistoryPage() {
+  const api = useApi();
   const { paused } = useRefresh();
   const [win, setWin] = useState<Window>(WINDOWS[0]);
   const me = useMe();
   const hasReadings = (me.data?.readings.count ?? 0) > 0;
-  const history = useMeHistory(win.hours, paused, hasReadings);
+  const events = useQuery({ queryKey: [ME_KEY, 'events'], queryFn: ({ signal }) => api.events(signal), enabled: hasReadings });
+  const history = useMeHistory(336, paused, hasReadings);
   const status = useMeStatus(paused, hasReadings);
   const alerts = useMeAlerts(500, paused, hasReadings);
+  const accuracy = useMeAccuracy(paused, hasReadings);
   const unit = me.data?.unit ?? 'mg/dL';
   const model = me.data?.model;
 
   const view = useMemo(() => {
     if (!history.data || !model || !history.data.until) return null;
-    const end = parseApiTime(history.data.until);
-    const start = end - win.hours * HOUR;
-    const points = history.data.readings.map((r) => ({ t: parseApiTime(r.timestamp), v: r.glucose_mg_dl }));
-    const inWindow = points.filter((r) => r.t >= start && r.t <= end);
+    const endEpoch = Date.parse(history.data.until);
+    if (!Number.isFinite(endEpoch)) return null;
+    const startEpoch = endEpoch - win.hours * HOUR;
+    const start = epochToWall(startEpoch);
+    const end = epochToWall(endEpoch);
+    const points = history.data.readings.map((r) => ({ t: Date.parse(r.timestamp), v: r.glucose_mg_dl }));
     return {
       start,
       end,
-      rows: mergeChartRows(readingSeries(history.data.readings, model.data_gap_min), []),
-      tir: timeInRanges(points, start, end),
-      stats: glucoseStats(inWindow.map((r) => r.v)),
-      coverage: coveragePercent(inWindow.length, win.hours * 60, model.interval_min),
+      rows: mergeChartRows(readingSeries(history.data.readings.filter((r) => {
+        const timestamp = Date.parse(r.timestamp);
+        return timestamp > startEpoch && timestamp <= endEpoch;
+      }), model.data_gap_min), []),
+      summary: summarizeWindow(points, startEpoch, endEpoch),
+      comparison: weekComparison(points),
     };
   }, [history.data, model, win.hours]);
 
   const windowAlerts = useMemo(() => {
     if (!view || !alerts.data) return [];
     return alerts.data.filter((a) => {
-      const t = tryParseApiTime(a.t_raised);
-      return t !== null && t >= view.start && t <= view.end;
+      const t = Date.parse(a.t_raised);
+      return t > view.summary.start && t <= view.summary.end;
     });
   }, [alerts.data, view]);
 
@@ -137,11 +145,12 @@ export function HistoryPage() {
     );
   }
 
-  const st = view.stats;
+  const reportLoading = accuracy.isPending || status.isPending;
   return (
     <>
       {header}
-      <div className="sheet history-sheet">
+      <div className="sheet history-sheet mentor-report">
+        <MentorReportHeader me={me.data} summary={view.summary} updatedAt={history.dataUpdatedAt} />
         <section className="sheet-section history-chart" aria-labelledby="readings-heading">
           <h2 id="readings-heading">Readings, {win.long}</h2>
           <GlucoseFigure
@@ -159,59 +168,40 @@ export function HistoryPage() {
           <p className="caption history-note">The window ends at your latest reading, so older imports still show.</p>
         </section>
 
+        <ReportEvents
+          events={events.data}
+          start={view.summary.start}
+          end={view.summary.end}
+          loading={events.isPending}
+          failed={events.isError}
+          onRetry={() => void events.refetch()}
+        />
+
         <section className="sheet-section history-stats" aria-labelledby="stats-heading">
           <h2 id="stats-heading">The window at a glance</h2>
-          <p className="section-lede">These summaries describe the selected readings, not a diagnosis.</p>
-          {st ? (
-            <dl className="stats">
-              <div>
-                <dt>Average</dt>
-                <dd>
-                  <span className="stat-value num">{formatGlucose(st.mean, unit)}</span> <span className="unit">{unit}</span>
-                </dd>
-              </div>
-              <div>
-                <dt>GMI</dt>
-                <dd>
-                  <span className="stat-value num">{fmtNumber(st.gmi)}</span> <span className="unit">%</span>
-                  <span className="stat-note">Estimates a lab HbA1c from the average.</span>
-                </dd>
-              </div>
-              <div>
-                <dt>Variability (CV)</dt>
-                <dd>
-                  <span className="stat-value num">{fmtNumber(st.cv)}</span> <span className="unit">%</span>
-                  <span className="stat-note">Target 36% or less.</span>
-                </dd>
-              </div>
-              <div>
-                <dt>Readings</dt>
-                <dd>
-                  <span className="stat-value num">{st.count.toLocaleString('en-US')}</span>
-                </dd>
-              </div>
-              <div>
-                <dt>Coverage</dt>
-                <dd>
-                  <span className="stat-value num">{Math.round(view.coverage)}</span> <span className="unit">%</span>
-                  <span className="stat-note">
-                    Of the readings a sensor takes every {me.data.model.interval_min} min.
-                  </span>
-                </dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="muted">No readings in this window.</p>
-          )}
-          {st && st.count < 2 ? <p className="caption">Variability needs at least two readings.</p> : null}
+          <p className="section-lede">These summaries describe the selected data, not a diagnosis. Dates use the browser’s time zone.</p>
+          <WindowStatistics summary={view.summary} unit={unit} />
         </section>
 
         <section className="sheet-section" aria-labelledby="tir-heading">
-          <h2 id="tir-heading">Time in ranges</h2>
-          {view.tir ? <RangesSummary tir={view.tir} unit={unit} windowLabel={win.long} /> : <p className="muted">No readings in this window.</p>}
+          <h2 id="tir-heading">Estimated time in ranges</h2>
+          <SupportedRanges summary={view.summary} unit={unit} />
         </section>
 
-        <section className="sheet-section" aria-labelledby="alerts-heading">
+        <section className="sheet-section" aria-labelledby="comparison-heading">
+          <h2 id="comparison-heading">Week over week</h2>
+          <WeekComparisonPanel comparison={view.comparison} unit={unit} />
+        </section>
+
+        <ForecastEvaluation
+          me={me.data}
+          status={status.isError ? undefined : status.data}
+          accuracy={accuracy.data}
+          loading={reportLoading}
+          failed={accuracy.isError}
+        />
+
+        <section className="sheet-section report-screen-only" aria-labelledby="alerts-heading">
           <h2 id="alerts-heading">Alerts, {win.long}</h2>
           {alerts.isError ? <ErrorState error={alerts.error} title="Your alerts could not be loaded." onRetry={() => void alerts.refetch()} /> : null}
           {alerts.isPending ? <Skeleton label="Loading alerts" rows={2} /> : null}

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Isolated demonstration workspace:** three reproducible synthetic scenarios, persistent per-reading provenance, independent profiles and replay clocks, and source-labelled CSV exports. Synthetic-marked files cannot be imported into personal data.
+- **Recoverable imports:** preview dates, units and duplicates before saving; batch-scoped undo preserves pre-existing readings and rebuilds forecasts and alerts transactionally.
+- **Daily context:** timestamped meal, activity, sleep, symptom and medication notes, with ownership checks and selected-period History display; notes are not model inputs.
+- **Evidence-aware insights:** actual matched evaluation dates/counts, nominal quantile explanations, cadence-aware coverage and time-in-range estimates, GMI adequacy guards, adjacent-week comparisons, and printable mentor reports with synthetic labels.
+- **Deployment transparency:** data freshness/computation details and configurable temporary-storage notice; Render demo defaults to disclosing ephemeral storage.
 - **Clearer onboarding:** Welcome offers website signup and the Android app as separate paths. Phone help explains account-free, offline setup before optional website pairing; simulated readings are explicitly not personal glucose readings.
 - **Standalone watch simulation:** shared ONNX inference runs on Wear OS with a watch-local profile and clearly labelled simulated readings. Choose Watch or Phone computation; correlated replies prevent obsolete results replacing a newer watch session. Watch-origin alerts remain watch-owned in either mode. Real standalone CGM acquisition is not implemented.
 - **Website redesign:** Pramaan/CodeGraph-inspired paper-and-ink themes, serif headings, self-hosted monospaced readouts, and flat ruled sections. Clearer onboarding, unified forecast view, and reorganized settings retain existing workflows. Narrow-screen fixes preserve whole glucose values, readable alert rows and scrollable installation commands.
