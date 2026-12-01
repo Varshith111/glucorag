@@ -1,13 +1,12 @@
 import { Plus } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMe, useMeAccuracy, useMeAlerts, useMeHistory, useMeStatus } from '../api/hooks';
-import type { MeAccuracy, MeHistory, MeInfo, MeStatus, StoredAlert } from '../api/types';
+import type { MeAccuracy, MeHistory, MeInfo, MeStatus, StoredAlert, Unit } from '../api/types';
 import { AddDataChoices } from '../components/AddDataChoices';
 import { GlucoseFigure } from '../components/GlucoseFigure';
 import { ForecastTable } from '../components/ForecastTable';
 import { ForecastExplanation } from '../components/ForecastExplanation';
-import { SupportedRanges } from '../components/HistoryInsights';
 import { PageHeader } from '../components/PageHeader';
 import { PersonAlerts } from '../components/PersonAlerts';
 import { Readout } from '../components/Readout';
@@ -22,6 +21,7 @@ import { noForecastDetail, personStatus, type PersonStatus } from '../lib/person
 import { summarizeWindow } from '../lib/stats';
 import { HOUR, formatElapsed, formatWhen, parseApiTime, tryParseApiTime } from '../lib/time';
 import { formatGlucose } from '../lib/units';
+import { fmtNumber } from '../lib/format';
 import { warmup } from '../lib/warmup';
 import '../styles/insights.css';
 
@@ -36,16 +36,23 @@ function ago(minutes: number | null): string {
 }
 
 /** The answer: one sentence, then why. */
-function StatusSentence({ p, s, warmText }: { p: PersonStatus; s: MeStatus; warmText: string | null }) {
+function StatusSentence({ p, s, warmText, unit }: { p: PersonStatus; s: MeStatus; warmText: string | null; unit: Unit }) {
   const first = p.flags[0];
   // The value's own side when no flag fired (out of range now, no low or high likely).
   const side = first?.type ?? (p.kind === 'high' ? 'hyper' : p.kind === 'low' ? 'hypo' : undefined);
   const tone = side ? `tone-${side}` : p.kind === 'in_range' ? 'status-ok' : 'tone-neutral';
+  const value = s.status.last_glucose_mg_dl;
+  const lowNow = !s.status.stale && value !== null && value <= s.model.hypo_mg_dl;
+  const highNow = !s.status.stale && value !== null && value >= s.model.hyper_mg_dl;
+  const currentSide = lowNow ? 'hypo' : highNow ? 'hyper' : undefined;
+  const headline = currentSide && (!first || first.type === currentSide)
+    ? `${lowNow ? 'At or below' : 'At or above'} ${formatGlucose(lowNow ? s.model.hypo_mg_dl : s.model.hyper_mg_dl, unit)} ${unit} now.`
+    : p.sentence;
   return (
     <div className="status-block">
       <h2 className={`status-sentence ${tone}${p.urgent ? ' is-urgent' : ''}`}>
         <StatusIcon status={side ? 'at_risk' : s.status.status} risk={side} />
-        <span>{p.sentence}</span>
+        <span>{headline}</span>
       </h2>
       {p.details.length ? (
         <ul className="status-detail">
@@ -72,6 +79,7 @@ interface Ready {
 
 function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accuracy }: Ready) {
   const unit = me.unit;
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const row = s.status;
   const p = personStatus(s, unit);
   const now = tryParseApiTime(s.now);
@@ -114,6 +122,7 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
         <div className="answer">
           <Readout
             layout="stack"
+            compact
             audience="person"
             unit={unit}
             current={row.last_glucose_mg_dl}
@@ -123,13 +132,12 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
             age={row.minutes_since_last !== null ? `Reading from ${formatWhen(view.last, now)}, ${ago(row.minutes_since_last)}` : null}
             noForecast={p.pastForecast ? 'See the past forecast' : 'No current forecast'}
           />
-          <StatusSentence p={p} s={s} warmText={warmText} />
-          {accuracyText ? <p className="caption today-accuracy">{accuracyText}</p> : null}
+          {p.kind !== 'in_range' ? <StatusSentence p={p} s={s} warmText={warmText} unit={unit} /> : null}
         </div>
         <div className="today-chart">
           <div className="chart-heading">
-            <h2>Your glucose, in context</h2>
-            <p>Last 3 hours{view.fan ? ' and the next hour’s forecast' : ' of readings'}</p>
+            <h2>Your glucose</h2>
+            <p>Past 3 hours{view.fan ? ' · Next hour estimated' : ''}</p>
           </div>
           <GlucoseFigure
             rows={view.rows}
@@ -146,38 +154,33 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
         </div>
       </section>
 
-      <ForecastExplanation me={me} status={s} warmText={warmText} />
-
-      {s.prediction && view.fan ? (
-        <details className="sheet-section disclosure-section">
-          <summary>{s.fresh ? 'Forecast in detail' : `Forecast made at ${formatWhen(view.t0, now)}, in detail`}</summary>
-          <ForecastTable
-            prediction={s.prediction}
-            hypoQuantile={s.hypo_quantile}
-            hyperQuantile={s.hyper_quantile}
-            hypo={s.model.hypo_mg_dl}
-            hyper={s.model.hyper_mg_dl}
-            unit={unit}
-            audience="person"
-          />
-        </details>
-      ) : null}
+      <details className="sheet-section disclosure-section today-details" onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
+        <summary>Understand this forecast</summary>
+        <ForecastExplanation me={me} status={s} warmText={warmText} />
+        {accuracyText ? <p className="caption today-accuracy">{accuracyText}</p> : null}
+        {detailsOpen && s.prediction && view.fan ? <>
+          <h3>Full forecast range</h3>
+          <GlucoseFigure rows={view.rows} start={view.start} end={view.end} t0={view.t0} t0Label={t0Label}
+            hypo={s.model.hypo_mg_dl} hyper={s.model.hyper_mg_dl} unit={unit} withFan={view.fan} summary={chartSummary} detail />
+          <ForecastTable prediction={s.prediction} hypoQuantile={s.hypo_quantile} hyperQuantile={s.hyper_quantile}
+            hypo={s.model.hypo_mg_dl} hyper={s.model.hyper_mg_dl} unit={unit} audience="person" />
+        </> : null}
+      </details>
 
       <div className="today-support">
       <section className="sheet-section" aria-labelledby="tir-heading">
-        <h2 id="tir-heading">Estimated time in ranges, last 24 hours</h2>
-        {view.summary ? (
-          <SupportedRanges summary={view.summary} unit={unit} />
-        ) : (
-          <p className="muted">No readings in the last 24 hours of your data.</p>
-        )}
+        <h2 id="tir-heading">Your last 24 hours</h2>
+        {view.summary?.inRangePercent != null ? <>
+          <p className="daily-range"><strong>{fmtNumber(view.summary.inRangePercent, 0)}%</strong> of recorded time in range</p>
+          <p className="caption">Range: {formatGlucose(s.model.hypo_mg_dl, unit)}–{formatGlucose(s.model.hyper_mg_dl, unit)} {unit}.
+            {' '}{fmtNumber(view.summary.supportedMinutes / 60, 1)} of 24 hours covered. Gaps are not counted.</p>
+        </> : <p className="muted">Add more regular readings to see a daily summary.</p>}
+        <Link to="/history">Explore your history</Link>
       </section>
 
-      <section className="sheet-section" aria-labelledby="alerts-heading">
-        <div className="section-head">
-          <h2 id="alerts-heading">Latest alerts</h2>
-          <Link to="/history">All alerts in History</Link>
-        </div>
+      <details className="sheet-section disclosure-section" aria-labelledby="alerts-heading">
+        <summary id="alerts-heading">Recent alerts{alerts?.length ? ` (${alerts.length})` : ''}</summary>
+        <Link to="/history">All alerts in History</Link>
         {alertsError ? <ErrorState error={alertsError} title="Your alerts could not be loaded." onRetry={retryAlerts} /> : null}
         {!alerts && !alertsError ? <Skeleton label="Loading alerts" rows={2} /> : null}
         {alerts && alerts.length === 0 ? (
@@ -187,7 +190,7 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
           </p>
         ) : null}
         {alerts && alerts.length ? <PersonAlerts alerts={alerts} unit={unit} today={now} /> : null}
-      </section>
+      </details>
       </div>
     </div>
   );
@@ -217,20 +220,13 @@ export function TodayPage() {
   const alerts = useMeAlerts(ALERTS_SHOWN, paused, hasReadings);
   const accuracy = useMeAccuracy(paused, hasReadings);
 
-  const source = me.data?.provenance?.latest_source;
-  const synthetic = me.data?.workspace === 'demo' || me.data?.provenance?.synthetic;
-  const minutes = status.data?.status.minutes_since_last ?? null;
   const updatedAt = Math.max(status.dataUpdatedAt, history.dataUpdatedAt);
 
   const header = (
     <PageHeader title="Today" refresh={hasReadings ? { updatedAt } : undefined}>
       {hasReadings ? (
         <div className="today-source">
-          <p className="num">
-            {minutes !== null ? `Last reading ${ago(minutes)}` : 'Loading your latest reading'}
-            {source ? ` · Source: ${source}` : ' · Source not recorded'}
-            {synthetic ? ' · Synthetic data' : ''}
-          </p>
+          <p className="page-lede">A quick look at your latest glucose.</p>
           <Link className="button button-primary" to="/add">
             <Plus {...ICON} />
             Add reading

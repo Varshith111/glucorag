@@ -6,8 +6,8 @@ import { useApi } from '../auth/context';
 import { GlucoseFigure } from '../components/GlucoseFigure';
 import { PageHeader } from '../components/PageHeader';
 import { PersonAlerts } from '../components/PersonAlerts';
-import { SupportedRanges, WeekComparisonPanel, WindowStatistics } from '../components/HistoryInsights';
-import { ForecastEvaluation, MentorReportHeader, ReportEvents } from '../components/MentorReport';
+import { WeekComparisonPanel, WindowStatistics } from '../components/HistoryInsights';
+import { ForecastEvaluation, MentorReport, MentorReportHeader, ReportEvents } from '../components/MentorReport';
 import { ErrorState, Skeleton } from '../components/States';
 import { useRefresh } from '../components/refresh';
 import { mergeChartRows, readingSeries } from '../lib/forecast';
@@ -149,8 +149,10 @@ export function HistoryPage() {
   return (
     <>
       {header}
-      <div className="sheet history-sheet mentor-report">
-        <MentorReportHeader me={me.data} summary={view.summary} updatedAt={history.dataUpdatedAt} />
+      <MentorReport synthetic={me.data.workspace === 'demo' || me.data.provenance?.synthetic === true}>
+        <div className="report-details" id="history-report-details">
+          <MentorReportHeader me={me.data} summary={view.summary} updatedAt={history.dataUpdatedAt} />
+        </div>
         <section className="sheet-section history-chart" aria-labelledby="readings-heading">
           <h2 id="readings-heading">Readings, {win.long}</h2>
           <GlucoseFigure
@@ -165,7 +167,16 @@ export function HistoryPage() {
             withFan={false}
             summary={`Chart of your readings from ${formatDateTime(view.start)} to ${formatDateTime(view.end)}.`}
           />
-          <p className="caption history-note">The window ends at your latest reading, so older imports still show.</p>
+          <p className="caption history-note">Ends at your latest reading. Dates use your browser’s time zone.</p>
+        </section>
+
+        <section className="sheet-section history-stats" aria-labelledby="stats-heading">
+          <h2 id="stats-heading">At a glance</h2>
+          <WindowStatistics summary={view.summary} unit={unit} />
+        </section>
+
+        <section className="sheet-section" aria-label="Week comparison">
+          <WeekComparisonPanel comparison={view.comparison} unit={unit} />
         </section>
 
         <ReportEvents
@@ -177,22 +188,7 @@ export function HistoryPage() {
           onRetry={() => void events.refetch()}
         />
 
-        <section className="sheet-section history-stats" aria-labelledby="stats-heading">
-          <h2 id="stats-heading">The window at a glance</h2>
-          <p className="section-lede">These summaries describe the selected data, not a diagnosis. Dates use the browser’s time zone.</p>
-          <WindowStatistics summary={view.summary} unit={unit} />
-        </section>
-
-        <section className="sheet-section" aria-labelledby="tir-heading">
-          <h2 id="tir-heading">Estimated time in ranges</h2>
-          <SupportedRanges summary={view.summary} unit={unit} />
-        </section>
-
-        <section className="sheet-section" aria-labelledby="comparison-heading">
-          <h2 id="comparison-heading">Week over week</h2>
-          <WeekComparisonPanel comparison={view.comparison} unit={unit} />
-        </section>
-
+        <div className="report-details">
         <ForecastEvaluation
           me={me.data}
           status={status.isError ? undefined : status.data}
@@ -200,6 +196,7 @@ export function HistoryPage() {
           loading={reportLoading}
           failed={accuracy.isError}
         />
+        </div>
 
         <section className="sheet-section report-screen-only" aria-labelledby="alerts-heading">
           <h2 id="alerts-heading">Alerts, {win.long}</h2>
@@ -208,7 +205,7 @@ export function HistoryPage() {
           {alerts.data && windowAlerts.length === 0 ? <p className="muted">No alerts in this window.</p> : null}
           {windowAlerts.length ? <PersonAlerts alerts={windowAlerts} unit={unit} today={today} /> : null}
         </section>
-      </div>
+      </MentorReport>
     </>
   );
 }

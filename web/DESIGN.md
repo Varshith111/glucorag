@@ -18,6 +18,24 @@ reading, age, status and chart in one primary region; quieter supporting section
 gives its chart and time controls priority. Forms use generous spacing without turning every field
 into a card. The staff view retains its dense operational rows and existing role-specific routes.
 
+### Everyday view before analysis
+
+Reference review (December 2026), based on published product walkthroughs rather than user testing:
+
+| Reference | Presentation pattern | Application here |
+|---|---|---|
+| [Dexcom G7 walkthrough](https://www.dexcom.com/en-us/all-access/dexcom-cgm-explained/g7-walkthrough) | Current glucose, direction and graph first; Clarity summaries and event history separate | One prominent reading and a simple chart; supporting summaries below |
+| [FreeStyle Libre 3](https://pro.freestyle.abbott/uk-en/freestyle-portfolio/digital-health-solutions/freestyle-libre-3-app.html) | Current glucose, trend arrow and recent history; deeper statistics in reports | History leads with the chart; statistics and report context are optional |
+| [mySugr Logbook](https://www.mysugr.com/support/us/how-get-started-logbook-app) | Quick logging with optional fields; deeper statistics behind “See more” | Keep Add reading direct; disclose analysis only when requested |
+
+The previous Today repeated the same reading and forecast in a readout, status sentence and
+chart, alongside three quantile ribbons and evaluation text. The default now answers what the
+latest reading is, which way it is moving, and what the near-term estimate is. It does not present
+the research model as equivalent to these regulated products or claim a measured usability gain.
+Demo identity, temporary-storage warnings, low/high and stale-data states remain visible.
+Source/computation details live in workspace settings; forecast methodology, accuracy and all
+horizons live under “Understand this forecast”. No model or alert thresholds change.
+
 ## Colour tokens
 
 Light is the default; dark applies under `prefers-color-scheme: dark`.
@@ -165,26 +183,25 @@ types: TrendingUp (hyper), TrendingDown (hypo), WifiOff (data gap).
 
 ### Personal app
 
-- **Status sentence.** Today's supporting answer with a status icon, in plain words: "In range for
-  the next hour.", "Heading below 70 in about 25 min (could reach 68)." (the limit in the person's
-  unit, the earliest flag's first crossing, "soon" at horizon 0, then in brackets its lowest or
-  highest forecast, omitted without a value), or, when the reading is already past the threshold
-  (the same inclusive rule as alerts) or out of range with no flag, "198 mg/dL, steady. Likely
-  about 185 in 30 min.", then "Collecting readings.", "No current forecast.", "No readings yet.". A
-  high-severity flag fills it with the zone fill (`.is-urgent.tone-hypo|hyper`); otherwise it stays
-  ink. Below it, `.status-detail` lists the other likely lows/highs ("High likely in about 45 min
-  (could reach 205 mg/dL).") and, under the readout, the 30-minute forecast's median absolute
-  error, with actual matched count, dates and synthetic context. Forecast tables and ribbons
-  label nominal quantiles explicitly, without claiming calibrated probabilities or guaranteed outcomes.
-  Wording never contradicts the coloured value (`src/lib/personStatus.ts`).
-- **Today readout.** The largest value is the latest reading, with its age and trend adjacent.
-  In 30 min and In 60 min are smaller and explicitly labelled. The forecast-status sentence and
-  accuracy context follow the readout; urgent, stale and warmup states retain their original semantics.
-- **Today chart.** A titled chart shares the primary surface with the readout, covering the last
-  3 h plus the next hour. Old data says "Forecast made at …", never "Now". Time in ranges and
-  alerts sit in a subdued supporting region, two columns on wide screens and stacked otherwise.
-- **History.** Time-window controls precede a printable mentor report: provenance, chart, event
-  annotations, coverage-aware summaries, adjacent-week comparisons, evaluation and limitations.
+- **Status sentence.** Show low/high risk, warmup and stale-data messages beside the readout.
+  When already at a flagged threshold, say “At or below/above [threshold] now” rather than
+  repeating the reading and 30-minute estimate. Retain urgency styling and other risk details.
+  An in-range forecast does not add a second reassuring headline.
+- **Today readout.** The latest reading, age and plain-language trend lead. Show one smaller
+  30-minute estimate with a numeric estimated range. Hide numeric slope, the 60-minute readout
+  and quantile terminology from this compact view. Stale data says “Last value” and has no
+  current estimate. Full forecast horizons remain under “Understand this forecast”.
+- **Today chart.** Last 3 hours plus next hour, one q0.10–q0.90 estimated range and dashed median.
+  The ribbon is nominal model output, not a calibrated probability or guarantee. Missing range
+  quantiles do not silently substitute another interval. The detailed disclosure retains all
+  available ribbons, forecast table, methodology and actual matched accuracy evidence.
+  Historical forecasts must not be labelled “Now”. Below: one coverage-qualified daily
+  time-in-range summary and collapsed recent alerts; current risk is never hidden there.
+- **History.** Chart, average, time in range and coverage appear first. More statistics,
+  adjacent-week comparisons and populated daily notes are disclosures. “Create a report”
+  reveals report provenance and evaluation, then “Print / Save PDF”. Printing also works
+  directly: report context and detail sections appear, with synthetic/research identity before
+  the chart. Closing print restores each disclosure's previous state.
 - **Welcome.** A static 124 mg/dL example is explicitly labelled "Illustration, not live data".
   The solid measurement line and blue forecast fan have a plain-language caption. Separate website
   and Android paths preserve offline phone use; watch guidance distinguishes simulation from CGM data.

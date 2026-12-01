@@ -12,8 +12,15 @@ export function WindowStatistics({ summary, unit }: { summary: WindowSummary; un
   if (!stats) return <p className="muted">No valid readings in this window.</p>;
   return (
     <>
-      <dl className="stats">
+      <dl className="stats history-summary">
         <div><dt>Average reading</dt><dd><span className="stat-value num">{formatGlucose(stats.mean, unit)}</span> <span className="unit">{unit}</span></dd></div>
+        <div><dt>Time in range</dt><dd><span className="stat-value num">{summary.inRangePercent === null ? 'Unavailable' : `${fmtNumber(summary.inRangePercent, 1)}%`}</span><span className="stat-note">Of time covered by readings · {ZONE_RANGE[unit].target} {unit}</span></dd></div>
+        <div><dt>Estimated coverage</dt><dd><span className="stat-value num">{summary.coverage === null ? 'Unknown' : `${fmtNumber(summary.coverage, 1)}%`}</span></dd></div>
+      </dl>
+      <p className="caption insight-method">{summary.coverage === null ? 'There are not enough regular readings to estimate covered hours or time in range.' : `Readings cover an estimated ${fmtNumber(summary.supportedMinutes / 60, 1)} of ${fmtNumber((summary.end - summary.start) / 3_600_000, 1)} hours. Missing hours are not counted as in range.`} These summaries are not a diagnosis.</p>
+      <details className="disclosure-section history-stat-details">
+        <summary>More statistics</summary>
+        <dl className="stats history-summary">
         <div>
           <dt>GMI</dt>
           <dd>
@@ -23,9 +30,11 @@ export function WindowStatistics({ summary, unit }: { summary: WindowSummary; un
         </div>
         <div><dt>Variability (CV)</dt><dd><span className="stat-value num">{stats.cv === null ? 'Unavailable' : `${fmtNumber(stats.cv)}%`}</span><span className="stat-note">Sample SD ÷ average; needs two readings.</span></dd></div>
         <div><dt>Unique readings</dt><dd><span className="stat-value num">{stats.count.toLocaleString('en-US')}</span></dd></div>
-        <div><dt>Estimated coverage</dt><dd><span className="stat-value num">{summary.coverage === null ? 'Unknown' : `${fmtNumber(summary.coverage, 1)}%`}</span><span className="stat-note">{summary.cadenceMinutes === null ? 'Not enough regular readings to establish cadence.' : `Inferred ${fmtNumber(summary.cadenceMinutes, 1)}-minute cadence; gaps remain missing.`}</span></dd></div>
-      </dl>
-      <p className="caption insight-method">Average and CV weight each selected reading equally. Coverage estimates supported time in the full window, not raw reading count. Duplicate timestamps count once. GMI is not measured HbA1c and may differ from a laboratory result.</p>
+        </dl>
+        <p className="caption insight-method">{summary.cadenceMinutes === null ? 'Not enough regular readings to establish cadence.' : `Inferred ${fmtNumber(summary.cadenceMinutes, 1)}-minute cadence; gaps remain missing.`} Average and CV weight each selected reading equally. Coverage estimates supported time in the full window, not raw reading count. Duplicate timestamps count once. GMI is not measured HbA1c and may differ from a laboratory result.</p>
+        <h3 className="history-range-heading">Estimated time in ranges</h3>
+        <SupportedRanges summary={summary} unit={unit} />
+      </details>
     </>
   );
 }
@@ -52,8 +61,9 @@ export function WeekComparisonPanel({ comparison, unit }: { comparison: WeekComp
     { label: 'Estimated coverage (%)', previous: previous.coverage, current: current.coverage, suffix: 'percentage points', digits: 1 },
   ];
   return (
-    <>
-      <p className="section-lede">Two nonoverlapping seven-day windows, anchored to the latest reading, not today.</p>
+    <details className="disclosure-section">
+      <summary>Compare weeks</summary>
+      <p className="section-lede">{comparable ? 'Two nonoverlapping seven-day windows, anchored to the latest reading, not today.' : 'Not enough data for a fair comparison yet. Available values are shown below; changes are withheld.'}</p>
       <div className="insight-table-scroll" tabIndex={0} role="region" aria-label="Week comparison table">
         <table className="insight-table">
           <caption>
@@ -68,6 +78,6 @@ export function WeekComparisonPanel({ comparison, unit }: { comparison: WeekComp
         </table>
       </div>
       <p className="caption insight-method">{!comparable ? 'Changes are withheld: both weeks need seven days of evidence and at least 70% coverage. Partial-week values describe only available data. ' : ''}Different coverage and sampling can affect these summaries. Changes are descriptive; they do not establish a cause or a treatment effect.</p>
-    </>
+    </details>
   );
 }

@@ -33,6 +33,28 @@
   overflow-wrap: anywhere;
 }
 
+.history-report-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.mentor-report:not(.report-expanded) .report-details {
+  display: none;
+}
+
+.history-stats .history-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.history-event-details,
+.history-stat-details,
+.history-range-heading {
+  margin-top: 1.5rem;
+}
+
 .report-watermark {
   margin-bottom: 1rem;
   padding-block: 0.75rem;
@@ -139,6 +161,16 @@
   .report-context .section-head {
     flex-wrap: wrap;
   }
+
+  .history-stats .history-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .history-stats .history-summary > div:nth-child(n) {
+    border: 0;
+    padding-left: 0;
+  }
 }
 
 @page {
@@ -206,6 +238,23 @@
     border: 0;
     box-shadow: none;
     overflow: visible;
+  }
+
+  .mentor-report:not(.report-expanded) .report-details {
+    display: block;
+  }
+
+  .mentor-report details::details-content {
+    content-visibility: visible;
+    display: block;
+  }
+
+  .mentor-report .disclosure-section > summary {
+    margin-bottom: 1rem;
+  }
+
+  .mentor-report .disclosure-section > summary::before {
+    display: none;
   }
 
   .mentor-report .sheet-section {

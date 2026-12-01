@@ -32,6 +32,8 @@ interface Props {
   /** Display unit for the axis, rules and tooltip. Data stays in mg/dL. */
   unit?: Unit;
   ribbons?: RibbonNames;
+  /** Show only the q0.10–q0.90 estimated range, with plain-language labels. */
+  simple?: boolean;
 }
 
 interface TipProps {
@@ -40,18 +42,23 @@ interface TipProps {
   payload?: readonly { payload?: ChartRow }[];
   unit: Unit;
   ribbons: RibbonNames;
+  simple: boolean;
 }
 
-function ChartTooltip({ active, label, payload, unit, ribbons }: TipProps) {
+function ChartTooltip({ active, label, payload, unit, ribbons, simple }: TipProps) {
   const row = payload?.[0]?.payload;
   if (!active || !row || typeof label !== 'number') return null;
   const g = (v: number) => formatGlucose(v, unit);
   const lines: [string, string][] = [];
   if (row.glucose != null) lines.push(['Reading', `${g(row.glucose)} ${unit}`]);
-  if (row.median != null) lines.push([ribbons.median, `${g(row.median)} ${unit}`]);
-  if (row.inner) lines.push([ribbons.inner, `${g(row.inner[0])}–${g(row.inner[1])}`]);
-  if (row.mid) lines.push([ribbons.mid, `${g(row.mid[0])}–${g(row.mid[1])}`]);
-  if (row.outer) lines.push([ribbons.outer, `${g(row.outer[0])}–${g(row.outer[1])}`]);
+  if (row.median != null) lines.push([simple ? 'Forecast' : ribbons.median, `${g(row.median)} ${unit}`]);
+  if (simple) {
+    if (row.estimatedRange) lines.push(['Estimated range', `${g(row.estimatedRange[0])}–${g(row.estimatedRange[1])} ${unit}`]);
+  } else {
+    if (row.inner) lines.push([ribbons.inner, `${g(row.inner[0])}–${g(row.inner[1])}`]);
+    if (row.mid) lines.push([ribbons.mid, `${g(row.mid[0])}–${g(row.mid[1])}`]);
+    if (row.outer) lines.push([ribbons.outer, `${g(row.outer[0])}–${g(row.outer[1])}`]);
+  }
   if (!lines.length) return null;
   return (
     <div className="chart-tooltip">
@@ -91,10 +98,17 @@ export function ForecastChart({
   maxTicks,
   unit = 'mg/dL',
   ribbons = QUANTILE_RIBBONS,
+  simple = false,
 }: Props) {
   const multiDay = end - start > 24 * HOUR;
   const ticks = timeTicks(start, end, maxTicks);
-  const values = rows.flatMap((r) => [r.glucose, r.outer?.[0], r.outer?.[1], r.median]);
+  const values = rows.flatMap((r) => [
+    r.glucose, r.median,
+    r.outer?.[0], r.outer?.[1],
+    r.mid?.[0], r.mid?.[1],
+    r.inner?.[0], r.inner?.[1],
+    r.estimatedRange?.[0], r.estimatedRange?.[1],
+  ]);
   const finite = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   const yMin = Math.min(SCALE_MIN, Math.floor(Math.min(...finite, SCALE_MIN) / 20) * 20);
   const yMax = axisTop(Math.max(...finite, 0), unit);
@@ -146,12 +160,18 @@ export function ForecastChart({
         />
         <ReferenceLine y={low} stroke="var(--zone-low-text)" strokeWidth={1.5} label={rule(low, 'low')} />
         <ReferenceLine y={high} stroke="var(--zone-high-text)" strokeWidth={1.5} label={rule(high, 'high')} />
-        <Area dataKey="outer" name={ribbons.outer} stroke="none" fill="var(--p-outer)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
-        <Area dataKey="mid" name={ribbons.mid} stroke="none" fill="var(--p-mid)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
-        <Area dataKey="inner" name={ribbons.inner} stroke="none" fill="var(--p-inner)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
+        {simple ? (
+          <Area dataKey="estimatedRange" name="Estimated range" stroke="none" fill="var(--p-mid)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
+        ) : (
+          <>
+            <Area dataKey="outer" name={ribbons.outer} stroke="none" fill="var(--p-outer)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
+            <Area dataKey="mid" name={ribbons.mid} stroke="none" fill="var(--p-mid)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
+            <Area dataKey="inner" name={ribbons.inner} stroke="none" fill="var(--p-inner)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
+          </>
+        )}
         <Line
           dataKey="median"
-          name={ribbons.median}
+          name={simple ? 'Forecast' : ribbons.median}
           stroke="var(--p-median)"
           strokeWidth={2}
           strokeDasharray="5 4"
@@ -177,7 +197,7 @@ export function ForecastChart({
           />
         ) : null}
         <Tooltip
-          content={<ChartTooltip unit={unit} ribbons={ribbons} />}
+          content={<ChartTooltip unit={unit} ribbons={ribbons} simple={simple} />}
           wrapperStyle={{ outline: 'none' }}
           cursor={{ stroke: 'var(--ink-2)', strokeDasharray: '3 3' }}
         />

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HealthEvent, MeAccuracy, MeInfo } from '../api/types';
 import { summarizeWindow } from '../lib/stats';
 import { DAY } from '../lib/time';
-import { ForecastEvaluation, MentorReportHeader, ReportEvents } from './MentorReport';
+import { ForecastEvaluation, MentorReport, MentorReportHeader, ReportEvents } from './MentorReport';
 
 const me: MeInfo = {
   email: 'person@example.com', role: 'person', unit: 'mg/dL', profile: null,
@@ -19,6 +19,31 @@ const accuracy: MeAccuracy = {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('mentor report', () => {
+  it('reveals report context without printing before the reader is ready', () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const { container } = render(<MentorReport synthetic><div className="report-details" id="history-report-details">Report context</div></MentorReport>);
+    const create = screen.getByRole('button', { name: 'Create a report' });
+    expect(create.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.report-expanded')).toBeNull();
+    fireEvent.click(create);
+    expect(screen.getByRole('button', { name: 'Close report' }).getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('.report-expanded')).toBeTruthy();
+    expect(print).not.toHaveBeenCalled();
+  });
+
+  it('includes closed disclosures when printing and restores the screen afterward', () => {
+    const { container } = render(<MentorReport synthetic>
+      <details><summary>More statistics</summary><p>Detailed statistics</p></details>
+      <details open><summary>Compare weeks</summary><p>Comparison</p></details>
+    </MentorReport>);
+    const details = container.querySelectorAll('details');
+    window.dispatchEvent(new Event('beforeprint'));
+    expect([...details].every((detail) => detail.open)).toBe(true);
+    window.dispatchEvent(new Event('afterprint'));
+    expect(details[0]?.open).toBe(false);
+    expect(details[1]?.open).toBe(true);
+  });
+
   it('keeps synthetic provenance and model metadata with the print action', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
     render(<MentorReportHeader me={me} summary={summarizeWindow([], 0, DAY)} updatedAt={DAY} />);

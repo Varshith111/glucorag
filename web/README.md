@@ -36,8 +36,8 @@ reach the personal pages, clinicians the staff pages, and anyone else sees a 403
 | `/welcome`, `/signup`, `/signin` | Signed out | What it does, the research notice; account forms (the sign-up acknowledgement is required) |
 | `/setup`, `/setup/data` | Person | About you (diabetes type, age, sex, BMI or height and weight, units); then Import, Try sample data, Enter readings or Live from your phone |
 | `/help/phone`, `/help/watch` | Public | Android installation, offline phone use, optional website connection, and watch source/computation limits |
-| `/` | Person | Today: latest reading, age and trend with 30/60 min forecast and status beside the last 3 h/next-hour chart; supporting time in ranges and alerts |
-| `/history` | Person | Selected-period charts, event notes, coverage-aware summaries, adjacent-week comparisons, and printable mentor report |
+| `/` | Person | Today: current reading, age, plain trend, one 30-minute estimate and one-band chart; full forecast/accuracy detail on demand |
+| `/history` | Person | Chart and everyday summary first; optional detailed statistics, comparisons, notes and mentor report |
 | `/add` | Person | Manual entry; import preview, commit and batch undo; phone pairing; isolated demo scenarios; daily event annotations |
 | `/settings` | Both | Profile, alert sensitivity, units, export, delete readings, connected devices (`#devices`, disconnect a phone), password, delete account |
 | `/ward`, `/patients/:id`, `/alerts`, `/model`, `/system` | Clinician | The ward with range strips, patient detail, alert feed with CSV export, release verdict, service health |
@@ -53,6 +53,12 @@ header stops refreshing everywhere.
 - Self-hosted Source Serif 4 headings, JetBrains Mono readings/timestamps and Atkinson instructions.
   Flat ruled sections keep the latest reading, age, status and chart together without KPI cards.
 - Welcome's forecast is a static illustration labelled **not live data**. Synthetic scenarios live in a separate server-owned demo workspace; provenance persists with readings and exports. Switching workspaces reloads the app to discard cached data and pending page state.
+- Today keeps demo identity and stale/low/high warnings visible, without repeating a normal
+  forecast in an extra status banner. “Understand this forecast” reveals methodology, evaluation,
+  all horizons and the full ribbon chart. Workspace settings hold source/computation details.
+- History's “Create a report” reveals context and Print / Save PDF. Direct browser printing also
+  includes provenance, synthetic/research labels, all statistics and limitations; hidden screen
+  disclosures are expanded for print and restored afterward. See `DESIGN.md` for reference research.
 - Desktop uses a 240px rail; mobile retains bottom navigation with safe-area spacing. Primary
   controls target 44px, focus is visible, setup has a two-step progress indicator, and Settings has
   section jump links. Existing form validation, keyboard tabs and destructive confirmations remain.

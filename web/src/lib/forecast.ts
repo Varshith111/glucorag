@@ -80,6 +80,8 @@ export interface FanPoint {
   /** [low, high] per ribbon, lightest to deepest. */
   outer: [number, number] | null;
   mid: [number, number] | null;
+  /** Exact q0.10–q0.90 range, including when the technical mid ribbon is deduplicated. */
+  estimatedRange: [number, number] | null;
   inner: [number, number] | null;
   median: number | null;
 }
@@ -106,13 +108,17 @@ function band(f: SortedForecast, row: number[], pair: [number, number] | null): 
 export function buildFan(p: Prediction, anchor?: number | null): FanPoint[] {
   const f = sortForecast(p);
   const levels = bandLevels(f.quantiles);
+  const estimatedLevels: [number, number] | null =
+    pick(f.quantiles, 0.1) !== null && pick(f.quantiles, 0.9) !== null ? [0.1, 0.9] : null;
   const points: FanPoint[] = f.horizons.map((h, i) => {
     const row = f.values[i] ?? [];
+    const mid = band(f, row, levels.mid);
     return {
       t: f.t0 + h * MINUTE,
       horizon: h,
       outer: band(f, row, levels.outer),
-      mid: band(f, row, levels.mid),
+      mid,
+      estimatedRange: mid ?? band(f, row, estimatedLevels),
       inner: band(f, row, levels.inner),
       median: levels.median === null ? null : valueAt(f, row, levels.median),
     };
@@ -123,6 +129,7 @@ export function buildFan(p: Prediction, anchor?: number | null): FanPoint[] {
       horizon: 0,
       outer: levels.outer ? [anchor, anchor] : null,
       mid: levels.mid ? [anchor, anchor] : null,
+      estimatedRange: estimatedLevels ? [anchor, anchor] : null,
       inner: levels.inner ? [anchor, anchor] : null,
       median: anchor,
     });
@@ -177,6 +184,7 @@ export interface ChartRow {
   glucose?: number | null;
   outer?: [number, number] | null;
   mid?: [number, number] | null;
+  estimatedRange?: [number, number] | null;
   inner?: [number, number] | null;
   median?: number | null;
 }
@@ -186,7 +194,7 @@ export function mergeChartRows(readings: readonly ReadingPoint[], fan: readonly 
   const byT = new Map<number, ChartRow>();
   for (const r of readings) byT.set(r.t, { ...byT.get(r.t), t: r.t, glucose: r.glucose });
   for (const p of fan) {
-    byT.set(p.t, { ...byT.get(p.t), t: p.t, outer: p.outer, mid: p.mid, inner: p.inner, median: p.median });
+    byT.set(p.t, { ...byT.get(p.t), t: p.t, outer: p.outer, mid: p.mid, estimatedRange: p.estimatedRange, inner: p.inner, median: p.median });
   }
   return [...byT.values()].sort((a, b) => a.t - b.t);
 }

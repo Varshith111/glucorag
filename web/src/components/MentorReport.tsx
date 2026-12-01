@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HealthEvent, MeAccuracy, MeInfo, MeStatus } from '../api/types';
 import { accuracyEvidence, accuracyLine } from '../lib/accuracy';
 import { epochToWall, formatApiTime, formatDateTime } from '../lib/time';
@@ -7,6 +8,41 @@ interface ReportProps {
   me: MeInfo;
   summary: WindowSummary;
   updatedAt: number;
+}
+
+export function MentorReport({ synthetic, children }: { synthetic: boolean; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  const report = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let closedDetails: HTMLDetailsElement[] = [];
+    const beforePrint = () => {
+      closedDetails = Array.from(report.current?.querySelectorAll<HTMLDetailsElement>('details:not([open])') ?? []);
+      closedDetails.forEach((detail) => { detail.open = true; });
+    };
+    const afterPrint = () => {
+      closedDetails.forEach((detail) => { detail.open = false; });
+      closedDetails = [];
+    };
+    window.addEventListener('beforeprint', beforePrint);
+    window.addEventListener('afterprint', afterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', beforePrint);
+      window.removeEventListener('afterprint', afterPrint);
+    };
+  }, []);
+
+  return (
+    <div ref={report} className={`sheet history-sheet mentor-report${expanded ? ' report-expanded' : ''}`}>
+      <div className="sheet-section history-report-controls report-screen-only">
+        <p className="caption">{synthetic ? 'Synthetic data · not a patient record.' : 'Research prototype · not a clinical report.'} Not for treatment decisions.</p>
+        <button type="button" className="button button-secondary" aria-expanded={expanded} aria-controls="history-report-details" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? 'Close report' : 'Create a report'}
+        </button>
+      </div>
+      {children}
+    </div>
+  );
 }
 
 export function MentorReportHeader({ me, summary, updatedAt }: ReportProps) {
@@ -72,15 +108,18 @@ export function ReportEvents({ events, start, end, loading, failed, onRetry }: {
   }).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.id - b.id);
   return (
     <section className="sheet-section report-events" aria-labelledby="report-events-heading">
-      <h2 id="report-events-heading">Daily context in this period</h2>
-      <p className="caption">Personal annotations alongside your readings. These notes do not change forecasts, establish a cause or provide treatment advice.</p>
+      <h2 id="report-events-heading">Daily context</h2>
+      <p className="caption">Your read-only notes for this period. They do not change forecasts or explain what caused a change.</p>
       {failed ? <p>Event notes could not be loaded.{onRetry ? <> <button className="button button-quiet report-print" type="button" onClick={onRetry}>Try again</button></> : null}</p> : loading ? <p>Event notes are still loading. Wait before printing to include them.</p> : selected.length ? (
-        <ul className="report-event-list">{selected.map((event) => (
+        <details className="disclosure-section history-event-details">
+          <summary>{selected.length} {selected.length === 1 ? 'note' : 'notes'} in this period</summary>
+          <ul className="report-event-list">{selected.map((event) => (
           <li key={event.id}>
             <time dateTime={event.timestamp}>{formatApiTime(event.timestamp)}</time>
             <div><strong>{event.kind.charAt(0).toUpperCase() + event.kind.slice(1)}{event.label ? ` — ${event.label}` : ''}</strong><p>{event.note}</p></div>
           </li>
-        ))}</ul>
+          ))}</ul>
+        </details>
       ) : <p className="muted">No event notes in this period.</p>}
     </section>
   );
