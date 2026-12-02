@@ -15,6 +15,7 @@ import type { ChartRow } from '../lib/forecast';
 import { QUANTILE_RIBBONS, type RibbonNames } from '../lib/ribbons';
 import { HOUR, formatAxisTime, formatDateTime, timeTicks, type WallTime } from '../lib/time';
 import { formatGlucose, toMgDl, toUnit } from '../lib/units';
+import { useMediaQuery } from '../lib/useMediaQuery';
 import { HIGH_MAX, LOW_BELOW, SCALE_MIN, TARGET_MAX, VERY_LOW_BELOW } from '../lib/zones';
 
 interface Props {
@@ -100,6 +101,14 @@ export function ForecastChart({
   ribbons = QUANTILE_RIBBONS,
   simple = false,
 }: Props) {
+  // Animate the existing data geometry, never a synthetic stream. Print gets final paths.
+  const motion = useMediaQuery('screen and (prefers-reduced-motion: no-preference)');
+  const animation = {
+    isAnimationActive: motion,
+    animationBegin: 0,
+    animationDuration: 650,
+    animationEasing: 'ease-out' as const,
+  };
   const multiDay = end - start > 24 * HOUR;
   const ticks = timeTicks(start, end, maxTicks);
   const values = rows.flatMap((r) => [
@@ -161,12 +170,12 @@ export function ForecastChart({
         <ReferenceLine y={low} stroke="var(--zone-low-text)" strokeWidth={1.5} label={rule(low, 'low')} />
         <ReferenceLine y={high} stroke="var(--zone-high-text)" strokeWidth={1.5} label={rule(high, 'high')} />
         {simple ? (
-          <Area dataKey="estimatedRange" name="Estimated range" stroke="none" fill="var(--p-mid)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
+          <Area dataKey="estimatedRange" name="Estimated range" stroke="none" fill="var(--p-mid)" fillOpacity={1} connectNulls {...animation} activeDot={false} />
         ) : (
           <>
-            <Area dataKey="outer" name={ribbons.outer} stroke="none" fill="var(--p-outer)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
-            <Area dataKey="mid" name={ribbons.mid} stroke="none" fill="var(--p-mid)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
-            <Area dataKey="inner" name={ribbons.inner} stroke="none" fill="var(--p-inner)" fillOpacity={1} connectNulls isAnimationActive={false} activeDot={false} />
+            <Area dataKey="outer" name={ribbons.outer} stroke="none" fill="var(--p-outer)" fillOpacity={1} connectNulls {...animation} activeDot={false} />
+            <Area dataKey="mid" name={ribbons.mid} stroke="none" fill="var(--p-mid)" fillOpacity={1} connectNulls {...animation} activeDot={false} />
+            <Area dataKey="inner" name={ribbons.inner} stroke="none" fill="var(--p-inner)" fillOpacity={1} connectNulls {...animation} activeDot={false} />
           </>
         )}
         <Line
@@ -177,7 +186,7 @@ export function ForecastChart({
           strokeDasharray="5 4"
           dot={false}
           connectNulls
-          isAnimationActive={false}
+          {...animation}
         />
         <Line
           dataKey="glucose"
@@ -186,7 +195,7 @@ export function ForecastChart({
           strokeWidth={2}
           dot={false}
           connectNulls={false}
-          isAnimationActive={false}
+          {...animation}
         />
         {t0 !== null ? (
           <ReferenceLine

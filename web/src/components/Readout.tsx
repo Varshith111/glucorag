@@ -30,10 +30,11 @@ interface Props {
 /** `old` values are not current, so they take ink-2 instead of their zone colour. */
 function Value({ v, unit, large, old }: { v: number | null; unit: Unit; large?: boolean; old?: boolean }) {
   if (v === null) return <span className="readout-value readout-none">—</span>;
+  const formatted = formatGlucose(v, unit);
   return (
     <>
       <span className={`readout-value num ${old ? 'readout-none' : `zt-${zoneOf(v)}`}${large ? ' readout-large' : ''}`}>
-        {formatGlucose(v, unit)}
+        <span key={`${unit}:${formatted}`} className={old ? undefined : 'readout-digits'}>{formatted}</span>
       </span>
       <span className="unit">{unit}</span>
     </>

@@ -92,9 +92,15 @@ always runs on mg/dL.
 - Radius 3px on controls, 4px on small supporting surfaces; primary sheets are square and
   separated by horizontal rules. Round step markers communicate setup progression.
 - No sheet shadows. Supporting content uses spacing and section rules, not floating cards.
-- Transitions are 180 ms with an exponential ease-out (`--ease-out`), used for hover, toggles,
-  disclosures and the strip's band, tick and dot moving when data changes. No load choreography.
-  `prefers-reduced-motion: reduce` sets every transition and animation to zero.
+- Hover, toggles, disclosures and range-strip updates use 180 ms exponential ease-out
+  (`--ease-out`). Chart lines and ribbons use Recharts' 650 ms ease-out geometry transitions,
+  preserving the existing data, linear segments, gaps, axes and threshold rules.
+- Reading values arrive with a 500 ms slide/fade (`cubic-bezier(0.16, 1, 0.3, 1)`).
+  The formatted value keys the animation, so unchanged readings do not replay it. Never count
+  through invented glucose values; status and safety colors update immediately.
+- Charts animate only on screen with `prefers-reduced-motion: no-preference`. Reading motion
+  uses the same media condition; stale values stay still. Reduced motion and print show final
+  geometry and values without transitions. There is no perpetual simulated live movement.
 
 ## Type
 

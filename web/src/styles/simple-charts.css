@@ -85,3 +85,23 @@
     border-left: 0;
   }
 }
+
+/* Only animate changed display values: polling the same reading must not replay motion.
+   Keep the actual value in the DOM throughout; never count through invented readings. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .readout-digits {
+    display: inline-block;
+    animation: reading-arrive 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@keyframes reading-arrive {
+  from {
+    opacity: 0.6;
+    transform: translateY(0.12em);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
