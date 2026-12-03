@@ -2,7 +2,8 @@ package org.glucorag.app.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import org.glucorag.app.forecast.Sensitivity
+import org.glucorag.inference.Sensitivity
+import org.glucorag.shared.ForecastProfile
 import org.glucorag.app.net.ProfileIn
 import org.glucorag.app.net.ProfileOut
 
@@ -19,8 +20,7 @@ data class LocalProfile(
     @SerialName("hypo_quantile") val hypoQuantile: Double = Sensitivity.STANDARD.hypoQuantile,
     @SerialName("hyper_quantile") val hyperQuantile: Double = Sensitivity.STANDARD.hyperQuantile,
 ) {
-    /** The static features by the names the model's encoder uses. */
-    fun features(): Map<String, Any> = mapOf("gender" to gender, "age" to age, "bmi" to bmi, "diabetes_type" to diabetesType)
+    fun forForecast(): ForecastProfile = ForecastProfile(age, gender, bmi, diabetesType, hypoQuantile, hyperQuantile)
 
     /** The `PUT /me/profile` body; a custom quantile pair (set by staff) is sent as `standard`. */
     fun toProfileIn(unit: String): ProfileIn = ProfileIn(

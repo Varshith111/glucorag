@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "glucorag-android"
 
-include(":shared", ":phone", ":wear")
+include(":shared", ":inference", ":phone", ":wear")

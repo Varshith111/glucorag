@@ -66,6 +66,10 @@ fun statusOf(s: Snapshot?, nowMs: Long): StatusLine {
 
     if (s == null) return line(StatusKind.WAITING, "Waiting for your phone")
     val state = s.server.state
+    if (state == "watch_setup") return line(StatusKind.OPEN_PHONE, "Set up profile on this watch", title = "Setup")
+    if (state == "simulation_stopped") return line(StatusKind.NO_FORECAST, "Simulation stopped", title = "Stopped")
+    if (state == "phone_unavailable") return line(StatusKind.NO_FORECAST, "Phone unavailable. Switch to Watch", title = "Phone")
+    if (state == "watch_error") return line(StatusKind.NO_FORECAST, "Watch inference unavailable", title = "Error")
     if (state == "needs_setup") return line(StatusKind.OPEN_PHONE, "Open GlucoRAG on your phone", title = "Phone")
     val now = s.now
     if (now == null || nowMs - now.t >= FRESH_MS) return line(StatusKind.NO_RECENT, "No recent reading")

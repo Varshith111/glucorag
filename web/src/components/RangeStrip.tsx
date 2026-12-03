@@ -34,7 +34,7 @@ function describe(current: number | null, band: Band | null): string {
       : '';
   if (!env) return `${now} No current forecast.`;
   const median = env.median60 !== null ? ` 60-minute median ${Math.round(env.median60)} mg/dL.` : '';
-  return `${now} Next hour forecast band ${Math.round(env.low)} to ${Math.round(env.high)} mg/dL.${median}`.trim();
+  return `${now} Next hour model quantile range ${Math.round(env.low)} to ${Math.round(env.high)} mg/dL.${median} Not a guaranteed outcome range.`.trim();
 }
 
 /** Log-scaled 40–400 mg/dL strip: zones, next-hour band, 60-min median and the current value. */

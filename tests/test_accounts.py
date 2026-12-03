@@ -150,15 +150,18 @@ def test_import_reports_and_honours_date_order(make_client):
         assert forced["first"].startswith("2024-04-03")
 
 
-def test_sample_loads_once_and_produces_a_fresh_forecast(make_client):
+def test_sample_replaces_demo_without_populating_personal_workspace(make_client):
     with make_client(clock="wall") as c:
         _register(c)
         c.put("/me/profile", json=PROFILE)
-        r = c.post("/me/sample")
-        assert r.status_code == 200 and r.json()["loaded"] == 192
-        assert r.json()["outcomes"]["predicted"] > 150
-        assert c.get("/me/status").json()["fresh"] is True
+        headers = {"X-GlucoRAG-Workspace": "demo"}
         assert c.post("/me/sample").status_code == 409
+        r = c.post("/me/sample", headers=headers)
+        assert r.status_code == 200 and r.json()["loaded"] >= 192
+        assert r.json()["outcomes"]["predicted"] > 150
+        assert c.get("/me/status", headers=headers).json()["fresh"] is True
+        assert c.post("/me/sample", headers=headers).status_code == 200
+        assert c.get("/me").json()["readings"]["count"] == 0
 
 
 def test_login_racing_account_deletion_is_a_clean_401(make_client):

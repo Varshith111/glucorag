@@ -3,7 +3,6 @@ import type { Prediction, StoredReading } from '../api/types';
 import {
   bandLevels,
   buildFan,
-  chanceLabel,
   crossing,
   crossingMatrix,
   mergeChartRows,
@@ -46,6 +45,28 @@ describe('quantile bands', () => {
     expect(bandLevels([])).toEqual({ outer: null, mid: null, inner: null, median: null });
   });
 
+  it('preserves the simple range when the technical mid ribbon is deduplicated', () => {
+    const fan = buildFan(prediction({
+      horizons: [30],
+      quantiles: [0.9, 0.1, 0.5],
+      values: [[125, 105, 115]],
+    }), 118);
+    expect(fan[1]?.mid).toBeNull();
+    const rows = mergeChartRows([], fan);
+    expect(rows[0]?.estimatedRange).toEqual([118, 118]);
+    expect(rows[1]?.estimatedRange).toEqual([105, 125]);
+  });
+
+  it('does not replace missing simple-range quantiles with a different outer band', () => {
+    const fan = buildFan(prediction({
+      horizons: [30],
+      quantiles: [0.02, 0.5, 0.98],
+      values: [[90, 115, 145]],
+    }), 118);
+    expect(fan[1]?.outer).toEqual([90, 145]);
+    expect(fan.map((point) => point.estimatedRange)).toEqual([null, null]);
+  });
+
   it('maps quantile indices to per-horizon bands at t0 + horizon', () => {
     const fan = buildFan(prediction());
     const t0 = parseApiTime('2021-08-06T12:58:00');
@@ -55,6 +76,7 @@ describe('quantile bands', () => {
       horizon: 60,
       outer: [62, 185],
       mid: [80, 143],
+      estimatedRange: [80, 143],
       inner: [93, 126],
       median: 108,
     });
@@ -128,20 +150,5 @@ describe('reading series', () => {
     expect(rows).toHaveLength(2 + 4);
     expect(rows[1]).toMatchObject({ t: parseApiTime('2021-08-06T12:58:00'), glucose: 118, median: 118 });
     expect(rows.map((x) => x.t)).toEqual([...rows.map((x) => x.t)].sort((a, b) => a - b));
-  });
-});
-
-describe('chanceLabel', () => {
-  it('names forecast levels without quantile names', () => {
-    expect(Q.map(chanceLabel)).toEqual([
-      '1 in 50 chance below',
-      '1 in 10 chance below',
-      '1 in 4 chance below',
-      'Most likely',
-      '1 in 4 chance above',
-      '1 in 10 chance above',
-      '1 in 50 chance above',
-    ]);
-    expect(chanceLabel(0.3)).toBe('30% chance below');
   });
 });

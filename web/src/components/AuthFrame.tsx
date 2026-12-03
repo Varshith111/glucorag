@@ -15,6 +15,7 @@ interface Props {
 export function AuthFrame({ children, aside, wide = false, notice = true }: Props) {
   return (
     <div className="auth-page">
+      <a className="skip-link" href="#main">Skip to content</a>
       <header className="auth-top">
         <Link to="/" className="wordmark-link">
           <Wordmark />

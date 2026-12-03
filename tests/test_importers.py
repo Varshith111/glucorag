@@ -103,3 +103,15 @@ def test_unit_override_wins_over_detection():
 def test_unusable_files_raise_a_clear_error(text):
     with pytest.raises(ImportFormatError):
         parse_cgm_csv(text, KOLKATA)
+
+
+def test_synthetic_marker_cannot_be_hidden_by_a_duplicate_or_bad_row():
+    text = ("timestamp,glucose,synthetic,source\n"
+            "2024-01-02T00:00:00Z,100,yes,\n"
+            "2024-01-02T00:00:00Z,110,false,manual\n"
+            "bad,100,,synthetic\n")
+    parsed = parse_cgm_csv(text, KOLKATA)
+    assert parsed.synthetic is True
+    assert parsed.readings[0][1] == 110
+    assert parsed.synthetic_timestamps == {datetime.fromisoformat("2024-01-02T00:00:00+00:00")}
+    assert parsed.skipped_rows == 1

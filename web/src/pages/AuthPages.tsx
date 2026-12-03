@@ -73,7 +73,7 @@ export function SignUpPage() {
       }
     >
       <h1>Create account</h1>
-      <p className="auth-lede">Your readings and forecasts stay in this account. You can export or delete them any time.</p>
+      <p className="auth-lede">Explore glucose forecasts and export or delete your readings. This research service is not a permanent health record: demonstration hosting may lose stored data on restart or deployment. Keep your original readings.</p>
       <form ref={formRef} className="form" onSubmit={(e) => void onSubmit(e)} noValidate>
         <Field id={`${id}-email`} label="Email" error={errors.email}>
           <input
@@ -176,6 +176,7 @@ export function SignInPage() {
       }
     >
       <h1>Sign in</h1>
+      <p className="auth-lede">Return to your readings, history and next-hour forecast.</p>
       {notice && !errors.form ? (
         <p className="form-notice" role="status">
           {notice}
@@ -218,6 +219,9 @@ export function SignInPage() {
           {busy ? 'Signing in' : 'Sign in'}
         </button>
       </form>
+      <p className="auth-alternative">
+        Prefer to stay offline? <Link to="/help/phone" state={{ from: '/signin' }}>Use the Android app without an account</Link>.
+      </p>
     </AuthFrame>
   );
 }

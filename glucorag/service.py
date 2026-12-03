@@ -14,9 +14,11 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from prometheus_client import CollectorRegistry, Counter, Histogram
 from pydantic import BaseModel
@@ -24,7 +26,14 @@ from pydantic import BaseModel
 from glucorag.core.config import settings
 from glucorag.core.logging import log_event
 from glucorag.core.schemas import Alert, PatientProfile, Prediction
-from glucorag.core.storage import Storage, StoredAlert, StoredPrediction, StoredProfile
+from glucorag.core.storage import (
+    Storage,
+    StoredAlert,
+    StoredPrediction,
+    StoredProfile,
+    StoredUser,
+    UserGoneError,
+)
 from glucorag.evaluate.live import HORIZONS as LIVE_HORIZONS
 from glucorag.evaluate.live import (
     AccuracyReport,
@@ -256,7 +265,7 @@ class GlucoseService:
                 self.buffer.load(
                     pid, (Reading(r.timestamp, r.glucose_mg_dl) for r in recent), first
                 )
-                self.clock.observe(last)
+                self._observe(pid, last)
 
     def _cache(self, stored: StoredProfile) -> _Patient:
         policy = AlertPolicy(stored.hypo_quantile, stored.hyper_quantile)
@@ -271,6 +280,70 @@ class GlucoseService:
             return self._patients[patient_id]
         except KeyError:
             raise UnknownPatientError(patient_id) from None
+
+    def now_for(self, patient_id: str | None = None) -> datetime:
+        """Demo replay time is local to its timeline, never the personal cohort clock."""
+        if isinstance(self.clock, DataClock) and patient_id and patient_id.startswith("demo:"):
+            return self.buffer.last_timestamp(patient_id) or datetime.min
+        return self.clock.now()
+
+    def _observe(self, patient_id: str, timestamp: datetime) -> None:
+        if isinstance(self.clock, DataClock) and patient_id.startswith("demo:"):
+            return
+        self.clock.observe(timestamp)
+
+    @contextmanager
+    def _mutation(self, *patient_ids: str) -> Iterator[None]:
+        """Commit storage and runtime changes together, restoring caches on rollback."""
+        with self._lock:
+            snapshots = {
+                pid: (self._patients.get(pid), self.buffer.history(pid),
+                      self.buffer.first_seen(pid), self.dedup.snapshot(pid))
+                for pid in patient_ids
+            }
+            now = self.clock.now()
+            try:
+                with self.storage.transaction():
+                    yield
+            except BaseException:
+                for pid, (patient, history, first, dedup) in snapshots.items():
+                    self.buffer.forget(pid)
+                    if history or first is not None:
+                        self.buffer.load(pid, history, first)
+                    self.dedup.restore(pid, dedup)
+                    if patient is None:
+                        self._patients.pop(pid, None)
+                    else:
+                        self._patients[pid] = patient
+                if isinstance(self.clock, DataClock):
+                    self.clock._now = now
+                raise
+
+    def ensure_demo(self, user: StoredUser) -> None:
+        """Create the owner's isolated profile once; never copy personal readings."""
+        pid = f"demo:{user.patient_id}"
+        with self._lock:
+            if self.storage.user_by_id(user.id) is None:
+                raise UserGoneError(user.id)
+            if self.is_registered(pid):
+                return
+            with self._mutation(pid):
+                stored = self.storage.profile(user.patient_id)
+                profile = (stored.profile.model_copy(update={"patient_id": pid}) if stored else
+                           PatientProfile(patient_id=pid, age=35, gender="F", bmi=23,
+                                          diabetes_type="T1D"))
+                policy = (AlertPolicy(stored.hypo_quantile, stored.hyper_quantile)
+                          if stored else AlertPolicy())
+                self.register_profile(profile, policy)
+                self.storage.set_profile_unit(pid, user.unit)
+
+    def delete_account(self, user: StoredUser) -> None:
+        """Remove both workspaces and all owner credentials in a single transaction."""
+        demo_id = f"demo:{user.patient_id}"
+        with self._mutation(user.patient_id, demo_id):
+            self.forget_patient(user.patient_id, include_profile=True)
+            self.forget_patient(demo_id, include_profile=True)
+            self.storage.delete_user(user.id)
 
     # profiles ---------------------------------------------------------------------------
     def register_profile(
@@ -295,7 +368,10 @@ class GlucoseService:
         return self.config.risk.quantiles_for(self._patient(patient_id).policy)
 
     # prediction cycle -------------------------------------------------------------------
-    def ingest(self, patient_id: str, timestamp: datetime, glucose_mg_dl: float) -> CycleResult:
+    def ingest(
+        self, patient_id: str, timestamp: datetime, glucose_mg_dl: float,
+        source: str = "unknown",
+    ) -> CycleResult:
         """Run one full cycle for a new reading. Raises UnknownPatientError."""
         start = time.perf_counter()
         with self._lock:
@@ -319,10 +395,10 @@ class GlucoseService:
                 )
             t = reading.timestamp
             self.storage.insert_reading(
-                patient_id, t, reading.glucose_mg_dl, reading.raw_mg_dl, reading.flag
+                patient_id, t, reading.glucose_mg_dl, reading.raw_mg_dl, reading.flag, source
             )
             self.buffer.append(patient_id, Reading(t, reading.glucose_mg_dl))
-            self.clock.observe(t)
+            self._observe(patient_id, t)
             self.metrics.readings.inc()
             if reading.flag != "ok":
                 self.metrics.clipped.inc()
@@ -338,7 +414,9 @@ class GlucoseService:
         return result
 
     def backfill(
-        self, patient_id: str, readings: list[tuple[datetime, float]]
+        self, patient_id: str, readings: list[tuple[datetime, float]],
+        source: str = "unknown", batch_id: str | None = None, preview: bool = False,
+        sources: dict[datetime, str] | None = None,
     ) -> "BackfillResult":
         """Merge a batch of readings in any order (file import, sample), then replay cycles.
 
@@ -365,60 +443,125 @@ class GlucoseService:
                         max_future_skew=self.config.max_future_skew,
                     )
                 except ReadingRejectedError as e:
-                    self.metrics.rejected.labels(e.reason).inc()
+                    if not preview:
+                        self.metrics.rejected.labels(e.reason).inc()
                     count(f"rejected_{e.reason}")
                     continue
                 if v.timestamp in existing or v.timestamp in fresh:
                     count("already_present")
                     continue
                 fresh[v.timestamp] = v
+            if preview:
+                return BackfillResult(outcomes=outcomes, added=len(fresh))
             if not fresh:
+                if batch_id is not None:
+                    self.storage.create_import_batch(patient_id, batch_id)
                 return BackfillResult(outcomes=outcomes, added=0)
 
             first_new = min(fresh)
-            with self.storage.transaction():
+            with self._mutation(patient_id):
+                if batch_id is not None:
+                    self.storage.create_import_batch(patient_id, batch_id)
                 for t in sorted(fresh):
                     v = fresh[t]
                     self.storage.insert_reading(
-                        patient_id, t, v.glucose_mg_dl, v.raw_mg_dl, v.flag
+                        patient_id, t, v.glucose_mg_dl, v.raw_mg_dl, v.flag,
+                        sources.get(t, source) if sources else source, batch_id,
                     )
                     self.metrics.readings.inc()
                     if v.flag != "ok":
                         self.metrics.clipped.inc()
                 self.storage.delete_derived_since(patient_id, first_new)
 
-            timeline = [
-                Reading(r.timestamp, r.glucose_mg_dl) for r in self.storage.readings(patient_id)
-            ]
-            first_seen = timeline[0].timestamp
-            self.dedup.forget(patient_id)
-            self._prime_dedup(patient_id, first_new)
-            for i, reading in enumerate(timeline):
-                if reading.timestamp < first_new:
-                    continue
-                window_start = reading.timestamp - self.buffer.span
-                self.buffer.load(
-                    patient_id,
-                    (r for r in timeline[: i + 1] if r.timestamp >= window_start),
-                    first_seen,
-                )
-                self.clock.observe(reading.timestamp)
-                result = self._forecast(patient_id, patient, reading.timestamp, time.perf_counter())
-                if reading.timestamp in fresh:
-                    count(result.status)
-            self.buffer.load(
-                patient_id,
-                (r for r in timeline if r.timestamp >= timeline[-1].timestamp - self.buffer.span),
-                first_seen,
-            )
+                for t, status in self._replay(patient_id, patient, first_new):
+                    if t in fresh:
+                        count(status)
         log_event(log, "backfill", patient_id=patient_id, added=len(fresh), outcomes=outcomes)
         return BackfillResult(outcomes=outcomes, added=len(fresh))
 
+    def _replay(
+        self, patient_id: str, patient: _Patient, since: datetime,
+    ) -> list[tuple[datetime, str]]:
+        """Rebuild caches and affected derivations from the persisted reading timeline."""
+        timeline = [
+            Reading(r.timestamp, r.glucose_mg_dl) for r in self.storage.readings(patient_id)
+        ]
+        self.buffer.forget(patient_id)
+        self.dedup.forget(patient_id)
+        if not timeline:
+            return []
+        first_seen = timeline[0].timestamp
+        self._prime_dedup(patient_id, since)
+        outcomes = []
+        start = 0
+        for i, reading in enumerate(timeline):
+            if reading.timestamp < since:
+                continue
+            window_start = reading.timestamp - self.buffer.span
+            while timeline[start].timestamp < window_start:
+                start += 1
+            self.buffer.load(patient_id, iter(timeline[start:i + 1]), first_seen)
+            self._observe(patient_id, reading.timestamp)
+            result = self._forecast(patient_id, patient, reading.timestamp, time.perf_counter())
+            outcomes.append((reading.timestamp, result.status))
+        self.buffer.load(
+            patient_id,
+            (r for r in timeline if r.timestamp >= timeline[-1].timestamp - self.buffer.span),
+            first_seen,
+        )
+        return outcomes
+
+    def undo_import(self, patient_id: str, batch_id: str) -> bool:
+        """Remove only this batch's inserted rows and atomically rebuild derived state."""
+        with self._mutation(patient_id):
+            if not self.storage.delete_import_batch(patient_id, batch_id):
+                return False
+            patient = self._patient(patient_id)
+            self.storage.delete_derived_since(patient_id, datetime.min)
+            self._replay(patient_id, patient, datetime.min)
+            return True
+
+    def replace_demo(
+        self, profile: PatientProfile, readings: list[tuple[datetime, float]],
+    ) -> BackfillResult:
+        """Replace an isolated demo timeline without interleaving other cycles."""
+        with self._mutation(profile.patient_id):
+            if not self.is_registered(profile.patient_id):
+                self.register_profile(profile)
+            self.forget_patient(profile.patient_id, include_profile=False)
+            return self.backfill(profile.patient_id, readings, source="synthetic")
+
+    def add_event(
+        self, patient_id: str, kind: str, timestamp: datetime, note: str, label: str | None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            self._patient(patient_id)
+            return self.storage.add_event(patient_id, kind, timestamp, note, label)
+
     def _prime_dedup(self, patient_id: str, before: datetime) -> None:
-        """Seed de-dup state from the alerts kept before the replay starts, so a condition
-        already alerting just before ``before`` is not raised twice and cooldowns hold."""
-        for alert in self.storage.alerts(patient_id, until=before - timedelta(microseconds=1)):
-            self.dedup.observe(patient_id, alert.type, True, alert.t_raised)
+        """Restore cooldowns from actual raises and active flags from the latest evaluation."""
+        if before == datetime.min:
+            return
+        until = before - timedelta(microseconds=1)
+        snapshot: dict[str, tuple[bool, datetime | None]] = {}
+        for alert in self.storage.alerts(patient_id, until=until):
+            snapshot[alert.type] = (True, alert.t_raised)
+        predictions = self.storage.predictions(patient_id, until=until)
+        if predictions:
+            prediction = predictions[-1]
+            readings = self.storage.readings(patient_id, until=prediction.t0, limit=1)
+            if readings:
+                flags = assess(prediction, self.config.risk, self._patient(patient_id).policy)
+                active = {f.type for f in alerting(
+                    flags, readings[0].glucose_mg_dl, self.config.risk,
+                )}
+                for kind in ("hypo", "hyper"):
+                    snapshot[kind] = (kind in active, snapshot.get(kind, (False, None))[1])
+            gap_raised = snapshot.get("data_gap", (False, None))[1]
+            snapshot["data_gap"] = (
+                gap_raised is not None and gap_raised > prediction.t0, gap_raised,
+            )
+        self.dedup.restore(patient_id, snapshot)
 
     def _forecast(
         self, patient_id: str, patient: _Patient, t: datetime, start: float
@@ -496,8 +639,8 @@ class GlucoseService:
         """Raise ``data_gap`` for patients silent for more than ``data_gap_min``."""
         raised: list[StoredAlert] = []
         with self._lock:
-            now = self.clock.now()
             for pid in self._patients:
+                now = self.now_for(pid)
                 last = self.buffer.last_timestamp(pid)
                 if last is None or not is_stale(last, now, self.config.data_gap_min):
                     continue
@@ -524,7 +667,7 @@ class GlucoseService:
     def accuracy(self, patient_id: str | None = None) -> AccuracyReport:
         """Realised forecast accuracy over the last 30 days (see ``evaluate.live``): one
         patient's, or the whole cohort's with ``patient_id=None``."""
-        now = self.clock.now()
+        now = self.now_for(patient_id)
         if now.year < 1900:  # a replay clock before its first reading
             return build_report([], [], None)
         tolerance = timedelta(minutes=self.engine.meta.interval_min / 2)
@@ -553,14 +696,15 @@ class GlucoseService:
         A stale patient's last forecast is reported but its flags are not (outdated).
         """
         with self._lock:
-            now = self.clock.now()
-            rows = [self._patient_risk(pid, p, now) for pid, p in self._patients.items()]
+            rows = [self._patient_risk(pid, p, self.now_for(pid))
+                    for pid, p in self._patients.items()]
         return sorted(rows, key=lambda r: (_cohort_rank(r), -(r.minutes_since_last or 0.0)))
 
     def patient_status(self, patient_id: str) -> PatientRisk:
         """One patient's row of :meth:`cohort_risk`. Raises UnknownPatientError."""
         with self._lock:
-            return self._patient_risk(patient_id, self._patient(patient_id), self.clock.now())
+            return self._patient_risk(patient_id, self._patient(patient_id),
+                                      self.now_for(patient_id))
 
     def is_registered(self, patient_id: str) -> bool:
         with self._lock:

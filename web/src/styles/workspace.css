@@ -1,0 +1,31 @@
+.workspace-status { margin-bottom: 24px; padding: 16px 24px; border: 1px solid var(--line); border-radius: var(--radius-sheet); background: var(--paper); font-size: .875rem; }
+.workspace-demo { border-inline-start: 4px solid var(--action); }
+.workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.workspace-status p { max-width: 75ch; margin: 8px 0; }
+.workspace-status details { margin-top: 8px; }
+.workspace-status summary { cursor: pointer; color: var(--action); padding: 8px 0; }
+.workspace-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
+.workspace-facts dt { color: var(--ink-2); }
+.workspace-facts dd { margin: 4px 0 0; }
+.hosting-notice { border-inline-start: 3px solid var(--zone-high-text); padding-inline-start: 12px; }
+.demo-scenario { display: grid; gap: 8px; margin: 8px 0 16px; max-width: 24rem; }
+.event-list, .import-batch-list { list-style: none; padding: 0; margin: 16px 0; }
+.event-list li, .import-batch-list li { border-top: 1px solid var(--line); padding: 16px 0; display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.event-list p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.event-list time { color: var(--ink-2); font-size: .875rem; }
+.event-form textarea { min-height: 96px; width: 100%; }
+.import-preview { padding: 16px; margin-top: 16px; border: 1px solid var(--line-strong); background: var(--wash); }
+.import-preview table { width: 100%; font-size: .875rem; }
+.import-preview th, .import-preview td { padding: 8px; text-align: left; }
+@media (max-width: 600px) { .workspace-status { padding: 16px; } .workspace-facts { grid-template-columns: 1fr; } .event-list li, .import-batch-list li { flex-wrap: wrap; } }
+.workspace-compact { padding: 12px 20px; background: transparent; border-width: 0 0 1px; border-radius: 0; }
+.workspace-compact.workspace-demo { border-inline-start: 3px solid var(--action); }
+.workspace-storage { color: var(--ink-2); font-size: .8125rem; }
+.workspace-compact > details { margin-top: 0; }
+.workspace-compact > details > summary { min-height: 44px; display: list-item; padding-block: 12px; }
+.daily-range { margin-block: 16px 8px; }
+.daily-range strong { font-size: 2rem; font-weight: 500; margin-inline-end: 8px; }
+.today-details .insight-explanation { max-width: 70ch; }
+.today-details h3 { margin-top: 24px; }
+.today-support > details { align-self: start; }
+@media print { .workspace-status { display: none; } }

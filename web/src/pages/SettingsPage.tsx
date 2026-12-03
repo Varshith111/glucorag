@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Download, LogOut, QrCode, Smartphone, Trash2, Unplug, Watch } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Download, LogOut, Trash2 } from 'lucide-react';
+import { useId, useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api/errors';
-import { DEVICES_KEY, ME_KEY, useMe, useMeStatus } from '../api/hooks';
-import type { Device, MeInfo, MeStatus, ProfileInput, Sensitivity, Unit } from '../api/types';
+import { ME_KEY, useMe, useMeStatus } from '../api/hooks';
+import type { MeInfo, MeStatus, ProfileInput, Sensitivity, Unit } from '../api/types';
 import { useAccount, useApi, useAuth } from '../auth/context';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, FieldError, PasswordInput } from '../components/Field';
@@ -13,13 +13,10 @@ import { PageHeader } from '../components/PageHeader';
 import { ProfileForm, type ProfileValues } from '../components/ProfileForm';
 import { ErrorState, Skeleton } from '../components/States';
 import { ICON } from '../components/icon';
-import { PairingPanel } from '../components/PairingPanel';
-import { usePhonePairing } from '../components/usePhonePairing';
-import { describeDevice } from '../lib/devices';
+import { DevicesSection } from '../components/DevicesSection';
 import { saveBlob } from '../lib/download';
 import { quantileIndex, sortForecast } from '../lib/forecast';
 import { fmtInt } from '../lib/format';
-import { forgetSource } from '../lib/source';
 import { formatDateTime, formatWhen, tryParseApiTime } from '../lib/time';
 import { UNITS, formatGlucose } from '../lib/units';
 
@@ -28,19 +25,19 @@ const SENSITIVITIES: { key: Sensitivity; label: string; q: [number, number]; tex
     key: 'standard',
     label: 'Standard',
     q: [0.25, 0.75],
-    text: 'Warns when the likely half of outcomes reaches a low or a high. The fewest warnings; some arrive later.',
+    text: 'Uses the inner model quantiles (q0.25 and q0.75) to flag a low or high threshold crossing.',
   },
   {
     key: 'cautious',
     label: 'Cautious',
     q: [0.1, 0.9],
-    text: 'Warns when 8 in 10 outcomes could reach a low or a high. Earlier warnings, and more of them.',
+    text: 'Uses wider model quantiles (q0.10 and q0.90), which can flag threshold crossings that Standard does not.',
   },
   {
     key: 'very_cautious',
     label: 'Very cautious',
     q: [0.02, 0.98],
-    text: 'Warns when almost any outcome, 96 in 100, could reach a low or a high. The earliest warnings, including many that will not happen.',
+    text: 'Uses the outer model quantiles (q0.02 and q0.98), which can flag additional threshold crossings. An alert does not mean the event will happen.',
   },
 ];
 
@@ -158,8 +155,8 @@ function SensitivitySection({ me }: { me: MeInfo }) {
       <div className="settings-head">
         <h2 id="sensitivity-heading">Alert sensitivity</h2>
         <p className="muted">
-          How likely a low (at or below {lowLine}) or a high (at or above {highLine} {unit}) must be before you are warned. A
-          more cautious setting warns earlier and more often.
+          Which model quantiles are checked for a low (at or below {lowLine}) or a high (at or above {highLine} {unit}).
+          Wider ranges can produce more alerts; these settings do not specify validated probabilities or guarantee earlier warnings.
         </p>
       </div>
       <form className="form" onSubmit={(e) => void submit(e)}>
@@ -293,7 +290,6 @@ function DataSection({ me }: { me: MeInfo }) {
     setError(null);
     try {
       await api.deleteReadings();
-      forgetSource();
       await queryClient.invalidateQueries({ queryKey: [ME_KEY] });
       setConfirm(false);
       navigate('/setup/data');
@@ -354,116 +350,6 @@ function DataSection({ me }: { me: MeInfo }) {
   );
 }
 
-/** Phones signed in with a device token; links here use `/settings#devices`. */
-function DevicesSection() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const canPair = useAccount().role === 'person';
-  const pair = usePhonePairing();
-  const devices = pair.devices;
-  const { hash, pathname } = useLocation();
-  const ref = useRef<HTMLElement>(null);
-  const [target, setTarget] = useState<Device | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Relative times are as of the fetch; the list refetches when the window regains focus.
-  const now = devices.dataUpdatedAt;
-
-  useEffect(() => {
-    if (hash === '#devices' && !devices.isPending) ref.current?.scrollIntoView({ block: 'start' });
-  }, [hash, devices.isPending]);
-
-  async function disconnect(device: Device) {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.revokeDevice(device.id);
-      await queryClient.invalidateQueries({ queryKey: DEVICES_KEY });
-      setTarget(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section ref={ref} id="devices" className="sheet-section settings-section" aria-labelledby="devices-heading">
-      <div className="settings-head">
-        <h2 id="devices-heading">Connected devices</h2>
-        {devices.data?.length === 0 ? (
-          <p className="muted">No phone connected. Install the GlucoRAG phone app to stream readings from Juggluco or xDrip+.</p>
-        ) : null}
-      </div>
-      <div className="device-body">
-        {devices.isPending ? <Skeleton label="Loading connected devices" rows={2} /> : null}
-        {devices.isError ? (
-          <ErrorState error={devices.error} title="Connected devices could not be loaded." onRetry={() => void devices.refetch()} />
-        ) : null}
-        {devices.data?.length ? (
-          <ul className="device-list">
-            {devices.data.map((d) => (
-              <li key={d.id} className="device-row">
-                <div className="device-text">
-                  <p className="device-name">{d.device}</p>
-                  <p className="device-meta num">{describeDevice(d, now)}</p>
-                </div>
-                <button
-                  type="button"
-                  className="button button-danger-quiet"
-                  aria-label={`Disconnect ${d.device}`}
-                  onClick={() => {
-                    setError(null);
-                    setTarget(d);
-                  }}
-                >
-                  <Unplug {...ICON} />
-                  Disconnect
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <Saved text={pair.connected} />
-        {canPair && pair.open ? <PairingPanel pairing={pair} /> : null}
-        {canPair && !pair.open ? (
-          <div className="device-actions">
-            <button type="button" className="button button-primary" disabled={!devices.data} onClick={pair.start}>
-              <QrCode {...ICON} />
-              Connect a phone
-            </button>
-            <Link className="button" to="/help/phone" state={{ from: `${pathname}#devices` }}>
-              <Smartphone {...ICON} />
-              Get the phone app
-            </Link>
-            <Link className="button button-quiet" to="/help/watch" state={{ from: `${pathname}#devices` }}>
-              <Watch {...ICON} />
-              Install the watch app
-            </Link>
-          </div>
-        ) : null}
-      </div>
-      <ConfirmDialog
-        open={target !== null}
-        title={`Disconnect ${target?.device ?? ''}?`}
-        confirmLabel="Disconnect"
-        busyLabel="Disconnecting"
-        busy={busy}
-        onConfirm={() => {
-          if (target) void disconnect(target);
-        }}
-        onClose={() => setTarget(null)}
-      >
-        <p>It stops uploading readings until you sign in on it again.</p>
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </ConfirmDialog>
-    </section>
-  );
-}
 
 function PasswordForm() {
   const api = useApi();
@@ -648,8 +534,22 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
-      <div className="sheet">
+      <PageHeader title="Settings">
+        <p className="page-lede">Make the display yours, manage your connections and stay in control of your data.</p>
+        <nav className="settings-jumps" aria-label="Settings sections">
+          {person && me.data?.profile ? (
+            <>
+              <a href="#profile-heading">Profile</a>
+              <a href="#units-heading">Display</a>
+              <a href="#sensitivity-heading">Alerts</a>
+            </>
+          ) : null}
+          {me.data || !person ? <a href="#devices">Devices</a> : null}
+          {sections ? <a href="#data-heading">Your data</a> : null}
+          {!person || me.data ? <a href="#account-heading">Account</a> : null}
+        </nav>
+      </PageHeader>
+      <div className="sheet settings-sheet">
         {person && me.isPending ? (
           <section className="sheet-section">
             <Skeleton label="Loading your settings" rows={6} />

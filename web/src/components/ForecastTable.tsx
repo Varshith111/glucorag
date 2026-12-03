@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { Prediction, Unit } from '../api/types';
-import { chanceLabel, crossingMatrix, quantileIndex, sortForecast } from '../lib/forecast';
+import { crossingMatrix, quantileIndex, sortForecast } from '../lib/forecast';
 import { fmtQuantile } from '../lib/format';
 import { MINUTE, formatTime } from '../lib/time';
 import { formatGlucose } from '../lib/units';
@@ -19,7 +19,7 @@ interface Props {
 
 const MARK = { size: 12, strokeWidth: 2, 'aria-hidden': true } as const;
 
-/** Every forecast quantile at every horizon; cells across a threshold are marked. People read chances, not quantile names. */
+/** Every nominal model quantile at every horizon; threshold crossings are marked. */
 export function ForecastTable({ prediction, hypoQuantile, hyperQuantile, hypo, hyper, unit = 'mg/dL', audience = 'staff' }: Props) {
   const f = sortForecast(prediction);
   const marks = crossingMatrix(f, hypo, hyper);
@@ -41,16 +41,14 @@ export function ForecastTable({ prediction, hypoQuantile, hyperQuantile, hypo, h
             <ArrowUp {...MARK} /> high
           </span>
           .{' '}
-          {person
-            ? `Each column is a level with that chance of your glucose ending up below or above it. Low alerts watch the “${chanceLabel(hypoQuantile)}” column, high alerts the “${chanceLabel(hyperQuantile)}” column.`
-            : `Alerts read ${fmtQuantile(hypoQuantile)} for hypo and ${fmtQuantile(hyperQuantile)} for hyper.`}
+          {`Columns are nominal model quantiles, not validated probabilities. ${person ? 'Low' : 'Hypo'} alerts use ${fmtQuantile(hypoQuantile)}; ${person ? 'high' : 'hyper'} alerts use ${fmtQuantile(hyperQuantile)}. q0.50 is the median estimate, not a guaranteed outcome.`}
         </caption>
         <thead>
           <tr>
             <th scope="col">{person ? 'Time ahead' : 'Horizon'}</th>
             {f.quantiles.map((q, i) => (
               <th key={q} scope="col" className={i === hypoCol || i === hyperCol ? 'col-alert' : undefined}>
-                {person ? chanceLabel(q) : fmtQuantile(q)}
+                {fmtQuantile(q)}
                 {i === hypoCol ? <span className="col-note">{lowWord} alert</span> : null}
                 {i === hyperCol ? <span className="col-note">{highWord} alert</span> : null}
               </th>

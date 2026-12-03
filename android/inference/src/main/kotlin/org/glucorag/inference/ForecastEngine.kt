@@ -1,4 +1,4 @@
-package org.glucorag.app.forecast
+package org.glucorag.inference
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

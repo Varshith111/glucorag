@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import org.glucorag.app.forecast.AlertMemories
+import org.glucorag.inference.AlertMemories
 import org.glucorag.shared.CgmReading
 import org.glucorag.shared.Snapshot
 import org.glucorag.shared.SnapshotCodec

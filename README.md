@@ -57,17 +57,20 @@ Build the website once (output goes to `glucorag/api/static/`), then start the s
 GLUCORAG_MODEL_PATH=models/shanghai-v1 GLUCORAG_SIM_REPORT=reports/sim/report.json glucorag-serve
 # GLUCORAG_MODEL_PATH=models serves whichever version models/CURRENT names
 ```
-Open **http://127.0.0.1:8000/ui/** and choose **Create account**. Each person gets their own forecast:
+Open **http://127.0.0.1:8000/ui/** and choose **Use the website** to create an account, or **Get the Android app** for phone-only use without an account or server. Each website account gets its own forecast:
 1. **Sign up** with an email and a password of at least 10 characters, and confirm you understand it is a research prototype.
 2. **About you:** diabetes type, age, sex and BMI (worked out from height and weight by default, or typed). These are the model's static inputs. Choose mg/dL or mmol/L.
 3. **Add your data.** The recommended way is **Live from your phone**: get the phone app (**Get the phone app**, `/ui/help/phone`) and **Connect a phone** (the pairing QR opens right there). Or:
-   - import a FreeStyle LibreView, Dexcom Clarity or generic CSV export (time zone detected from the browser; unit and date order auto-detected and overridable);
-   - load a 48-hour sample trace (also on the Add data page);
+   - preview a FreeStyle LibreView, Dexcom Clarity or generic CSV export before saving (time zone, unit and date order are shown); **Undo this import** removes only that batch’s new readings and rebuilds forecasts;
+   - open the isolated **Demo workspace** and load a 48-hour steady-day, after-meal-rise or overnight-low scenario; resetting it never deletes personal readings;
    - type readings in one at a time.
 
    Forecasts start after 2 hours of readings. Imports may include earlier readings than ones already there; forecasts and alerts are recalculated from the earliest new reading.
-4. **Today** shows the current value and trend, the next hour as a forecast band, and a plain sentence ("198 mg/dL, steady. Likely about 185 in 30 min.", "Heading below 70 in about 25 min (could reach 68).", "In range for the next hour."). Once 20 forecasts can be checked against later readings, one line says how close the 30-minute forecast usually came over the last 7 days. **History** shows 24 h to 14 days, time in ranges, average, GMI and variability.
+4. **Overview** leads with the latest reading, age, trend and coverage-qualified daily metrics. Choose 3/6/12/24-hour chart windows and 30/60-minute estimates. **Understand this forecast** reveals all horizons, nominal model ranges and matched accuracy evidence—not guaranteed probabilities. Workspace settings show source/computation details; demo and stale-data warnings remain visible. **Glucose trends** starts with the chart, average, time in range and coverage; expand **More statistics** or **Compare weeks** for deeper analysis. GMI requires 14 days of evidence and at least 70% estimated coverage. **Create a report**, then **Print / Save PDF**, includes the selected chart, sources, timestamps, annotations and limitations.
 5. **Settings:** profile, alert sensitivity (standard, cautious or very cautious band), units, CSV export, password change, deleting readings, deleting the account (password required).
+6. **Daily journal** records meals, exercise, sleep, symptoms and medication events. Notes appear alongside history for their selected period; they do not enter the forecast model or provide treatment advice. **Alerts** shows actual recorded alerts; **Devices** provides phone pairing, revocation and phone/watch guidance.
+
+The browser selects `personal` or `demo` with `X-GlucoRAG-Workspace`; the server derives the owned dataset from the authenticated account. Phone bearer uploads remain personal-only. Provenance is stored with readings and included in CSV exports. Explicitly synthetic CSVs are refused in personal mode: switch to demo before importing them. Legacy readings have unknown provenance; do not interpret them as verified sensor readings.
 
 **Clinician accounts** see the ward, patient, alert, model and system pages instead. Self-signup never creates them; an operator does:
 ```bash
@@ -104,6 +107,7 @@ Everything except `/healthz`, `/downloads`, `/download/*`, `/ui/`, register, log
 **Main settings (`GLUCORAG_*`):**
 - `MODEL_PATH`, `DB_PATH`, `SIM_REPORT`, `API_KEYS` (optional, comma-separated)
 - `ALLOW_SIGNUP` (default true), `COOKIE_SECURE` (unset = only over HTTPS), `SESSION_DAYS` (14), `IMPORT_MAX_DAYS` (30: an import keeps the last N days of its file)
+- `TEMPORARY_STORAGE` (default false), `STORAGE_NOTICE` (optional): disclose ephemeral hosting to signed-in users. The Render demo image sets `GLUCORAG_TEMPORARY_STORAGE=true`; this warning does not provide persistence or backups.
 - `PUBLIC_URL` (optional): the address phones use to reach the server, put in pairing QR codes, e.g. `http://192.168.1.20:8000`
 - `PHONE_APK`, `WATCH_APK` (optional): paths to the phone and watch app files, offered at `/download/phone.apk` and `/download/watch.apk` and linked from the website's help pages; unset = the help pages point to the project's GitHub releases
 - `CLOCK` (`wall` or `data`)
@@ -117,12 +121,39 @@ docker compose -f docker/compose.yaml up --build
 # then open http://localhost:8000/ui/ ; GLUCORAG_ALLOW_SIGNUP=false closes self-signup
 ```
 
+**Render free-demo packaging:** `docker/Dockerfile.render` builds the website, CPU inference service
+and APK download endpoints. Use an allowlisted build directory containing `web/` (without
+`node_modules`), `glucorag/` (without caches/static output), `pyproject.toml`, `README.md`,
+`models/shanghai-v1/`, `reports/sim/report.json`, and `installers/` copied from
+`dist/installers/`; copy the Render Dockerfile there as `Dockerfile`. Do not upload local
+databases, raw datasets, `.env` files or signing keys. Route HTTPS to port8000, set the health
+check to `/healthz`, and set `GLUCORAG_PUBLIC_URL` to the assigned HTTPS origin.
+Secure cookies are enabled. The free service has no persistent disk: accounts and readings
+can disappear on restart/redeploy, and idle instances may sleep. Use synthetic data only.
+The `glucorag-phone-demo.apk` and `glucorag-wear-demo.apk` installers use the shared development
+certificate for sideloaded demonstrations, not production distribution; checksums accompany them.
+
+Live mentor demo: https://glucorag-mentor-demo.onrender.com/ui/
+Phone installer: https://glucorag-mentor-demo.onrender.com/download/phone.apk
+Wear OS installer: https://glucorag-mentor-demo.onrender.com/download/watch.apk
+Render service `srv-dc600p56e07s73cberfg` uses the isolated
+`deploy/render-demo-20261129` branch (deployment commit `96f60f6`), with automatic deploys disabled.
+Verified public signup, profile setup, sample-data forecasting, health and APK checksums.
+
 ## Phone and watch (Wear OS)
-A **phone app** receives readings live from Juggluco or xDrip+ and uploads them; a **watch app**
-(Galaxy Watch4 Classic, Wear OS 6) shows your current value, the next hour and alerts as watch-face
-complications, a tile and an app. Run the server on your home network
-(`GLUCORAG_HOST=0.0.0.0 glucorag-serve`), then on the website open Settings > Connected devices >
-Connect a phone and scan the QR code with the phone app. The website's help pages
+The **phone app** receives readings live from Juggluco or xDrip+ and computes forecasts and alerts
+on the phone. Choose **Use on this phone only** for offline use without an account or server.
+The **watch app** can compute forecasts locally from clearly labelled **simulated readings** without
+the phone app running. Open **Watch settings**, save your profile, then **Start simulation**.
+**Compute on Phone** delegates that simulation to a reachable paired phone; **Compute on Watch**
+returns it to the watch. The watch delivers simulation alerts in both modes. **Use phone-fed source**
+instead displays the phone's personal forecast through complications, a tile and the app.
+This is not standalone CGM acquisition: the Galaxy Watch4 Classic's built-in sensors cannot
+measure glucose, and a real sensor-to-watch integration has not been verified. Initial watch
+provisioning/pairing may still require a phone. See `android/README.md` for mode and battery limits.
+To also see readings on the website, run a server on your home network
+(`GLUCORAG_HOST=0.0.0.0 glucorag-serve`), then open Settings > Connected devices >
+Connect a phone on the website and scan the QR code with the phone app. The website's help pages
 (`/ui/help/phone`, `/ui/help/watch`) walk through getting and installing both apps. Build,
 install and set-up steps: `android/README.md`.
 

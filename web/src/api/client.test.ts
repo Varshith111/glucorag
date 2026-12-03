@@ -44,18 +44,6 @@ describe('ApiClient', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ email: 'a@b.co', password: 'correct horse' });
   });
 
-  it('posts an import as text/csv with the time zone, unit and date order in the query', async () => {
-    const fetchImpl = mockFetch(() => jsonResponse({ accepted: 3 }));
-    const api = new ApiClient({ fetchImpl });
-
-    await api.importFile('timestamp,glucose\n', 'Europe/London', 'mmol/L', 'dmy');
-
-    const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(url).toBe('/me/import?tz=Europe%2FLondon&unit=mmol%2FL&dates=dmy');
-    expect(init?.method).toBe('POST');
-    expect(new Headers(init?.headers).get('Content-Type')).toBe('text/csv');
-    expect(init?.body).toBe('timestamp,glucose\n');
-  });
 
   it('treats 204 as an empty success', async () => {
     const api = new ApiClient({ fetchImpl: mockFetch(() => new Response(null, { status: 204 })) });

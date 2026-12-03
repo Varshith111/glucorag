@@ -58,6 +58,9 @@ class GlucoseTileService : Material3TileService() {
         val lines = mutableListOf(
             text(LayoutString(status.sentence), typography = Typography.BODY_MEDIUM, maxLines = 2),
         )
+        if (s?.simulated == true) {
+            lines.add(0, text(LayoutString("SIMULATION · not a sensor"), typography = Typography.BODY_SMALL))
+        }
         val now = s?.now
         if (s != null && now != null) {
             val value = formatGlucose(now.mgdl, s.unit) + (trendOf(now.rate)?.arrow ?: "")

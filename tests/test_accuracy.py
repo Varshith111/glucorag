@@ -116,8 +116,18 @@ def test_me_accuracy_hidden_until_enough_matched_forecasts(make_client):
         assert few["median_abs_error_mg_dl"] is None
         _upload(c, 40)
         enough = c.get("/me/accuracy").json()
-        assert enough == {"days": 7, "horizon_min": 30, "count": 31, "min_count": MIN_COUNT,
-                          "median_abs_error_mg_dl": 10.0}
+        assert enough["days"] == 7 and enough["horizon_min"] == 30
+        assert enough["count"] == 31 and enough["min_count"] == MIN_COUNT
+        assert enough["median_abs_error_mg_dl"] == 10.0
+        start = datetime.fromisoformat(enough["window_start"])
+        end = datetime.fromisoformat(enough["window_end"])
+        first = datetime.fromisoformat(enough["evaluation_start"])
+        last = datetime.fromisoformat(enough["evaluation_end"])
+        assert end - start == timedelta(days=7)
+        assert start < first <= last <= end
+        assert enough["evaluated_days"] == (last - first).total_seconds() / 86400
+        assert enough["workspace"] == "personal"
+        assert enough["provenance"]["sources"] == {"manual": 40}
 
 
 def test_model_accuracy_is_staff_only_and_warns_on_drift(make_client):

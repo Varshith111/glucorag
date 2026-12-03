@@ -111,6 +111,8 @@ class StoredReading(BaseModel):
     glucose_mg_dl: float
     raw_mg_dl: float
     flag: str
+    source: Literal["manual", "phone", "import", "synthetic", "unknown"] = "unknown"
+    batch_id: str | None = None
 
 
 class StoredPrediction(Prediction):
@@ -165,6 +167,18 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         " expires_at TEXT NOT NULL,"
         " used_at TEXT)",
         "CREATE INDEX ix_pairing_codes_user ON pairing_codes(user_id)",
+    ),
+    (
+        "ALTER TABLE readings ADD COLUMN source TEXT NOT NULL DEFAULT 'unknown'",
+        "ALTER TABLE readings ADD COLUMN batch_id TEXT",
+        "ALTER TABLE profiles ADD COLUMN unit TEXT NOT NULL DEFAULT 'mg/dL'",
+        "CREATE TABLE import_batches (id TEXT PRIMARY KEY, patient_id TEXT NOT NULL "
+        "REFERENCES profiles(patient_id), created_at TEXT NOT NULL)",
+        "CREATE INDEX ix_readings_batch ON readings(patient_id, batch_id)",
+        "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id TEXT NOT NULL "
+        "REFERENCES profiles(patient_id), kind TEXT NOT NULL, timestamp TEXT NOT NULL, "
+        "note TEXT NOT NULL, label TEXT)",
+        "CREATE INDEX ix_events_patient_time ON events(patient_id, timestamp)",
     ),
 )
 
@@ -242,7 +256,8 @@ class Storage:
         self, profile: PatientProfile, hypo_quantile: float | None, hyper_quantile: float | None
     ) -> None:
         self._exec(
-            "INSERT INTO profiles VALUES (?,?,?,?,?) ON CONFLICT(patient_id) DO UPDATE SET "
+            "INSERT INTO profiles (patient_id,profile_json,hypo_quantile,hyper_quantile,"
+            "updated_at) VALUES (?,?,?,?,?) ON CONFLICT(patient_id) DO UPDATE SET "
             "profile_json=excluded.profile_json, hypo_quantile=excluded.hypo_quantile, "
             "hyper_quantile=excluded.hyper_quantile, updated_at=excluded.updated_at",
             (profile.patient_id, profile.model_dump_json(), hypo_quantile, hyper_quantile,
@@ -269,11 +284,13 @@ class Storage:
 
     # readings ---------------------------------------------------------------------------
     def insert_reading(
-        self, patient_id: str, timestamp: datetime, glucose: float, raw: float, flag: str
+        self, patient_id: str, timestamp: datetime, glucose: float, raw: float, flag: str,
+        source: str = "unknown", batch_id: str | None = None,
     ) -> None:
         self._exec(
-            "INSERT INTO readings VALUES (?,?,?,?,?,?)",
-            (patient_id, _ts(timestamp), glucose, raw, flag, _utc_now()),
+            "INSERT INTO readings (patient_id,timestamp,glucose_mg_dl,raw_mg_dl,flag,"
+            "received_at,source,batch_id) VALUES (?,?,?,?,?,?,?,?)",
+            (patient_id, _ts(timestamp), glucose, raw, flag, _utc_now(), source, batch_id),
         )
 
     def readings(
@@ -296,6 +313,7 @@ class Storage:
                 glucose_mg_dl=r["glucose_mg_dl"],
                 raw_mg_dl=r["raw_mg_dl"],
                 flag=r["flag"],
+                source=r["source"], batch_id=r["batch_id"],
             )
             for r in reversed(rows)
         ]
@@ -615,7 +633,7 @@ class Storage:
     def delete_patient_data(self, patient_id: str, include_profile: bool) -> None:
         """Remove readings, predictions and alerts (and optionally the profile) atomically."""
         with self.transaction():
-            for table in ("readings", "predictions", "alerts"):
+            for table in ("readings", "predictions", "alerts", "import_batches", "events"):
                 self._exec(f"DELETE FROM {table} WHERE patient_id=?", (patient_id,))
             if include_profile:
                 self._exec("DELETE FROM profiles WHERE patient_id=?", (patient_id,))
@@ -642,3 +660,66 @@ class Storage:
         first = datetime.fromisoformat(r["first"]) if r["first"] else None
         last = datetime.fromisoformat(r["last"]) if r["last"] else None
         return int(r["n"]), first, last
+
+    def profile_unit(self, patient_id: str) -> Unit:
+        rows = self._rows("SELECT unit FROM profiles WHERE patient_id=?", (patient_id,))
+        return rows[0]["unit"] if rows else "mg/dL"
+
+    def set_profile_unit(self, patient_id: str, unit: Unit) -> None:
+        self._exec("UPDATE profiles SET unit=? WHERE patient_id=?", (unit, patient_id))
+
+    def provenance(self, patient_id: str) -> dict[str, Any]:
+        rows = self._rows(
+            "SELECT source, COUNT(*) AS n FROM readings WHERE patient_id=? GROUP BY source",
+            (patient_id,),
+        )
+        latest = self._rows(
+            "SELECT source FROM readings WHERE patient_id=? ORDER BY timestamp DESC LIMIT 1",
+            (patient_id,),
+        )
+        sources = {r["source"]: r["n"] for r in rows}
+        return {"sources": sources, "synthetic": bool(sources.get("synthetic")),
+                "latest_source": latest[0]["source"] if latest else None}
+
+    def create_import_batch(self, patient_id: str, batch_id: str) -> None:
+        self._exec("INSERT INTO import_batches VALUES (?,?,?)",
+                   (batch_id, patient_id, _utc_now()))
+
+    def import_batches(self, patient_id: str) -> list[dict[str, Any]]:
+        rows = self._rows(
+            "SELECT b.id,b.created_at,COUNT(r.timestamp) AS count,MIN(r.timestamp) AS first,"
+            "MAX(r.timestamp) AS last FROM import_batches b LEFT JOIN readings r "
+            "ON r.patient_id=b.patient_id AND r.batch_id=b.id WHERE b.patient_id=? "
+            "GROUP BY b.id ORDER BY b.created_at DESC", (patient_id,),
+        )
+        return [{**dict(r), "first": datetime.fromisoformat(r["first"]) if r["first"] else None,
+                 "last": datetime.fromisoformat(r["last"]) if r["last"] else None} for r in rows]
+
+    def delete_import_batch(self, patient_id: str, batch_id: str) -> bool:
+        with self.transaction():
+            if not self._rows("SELECT id FROM import_batches WHERE patient_id=? AND id=?",
+                              (patient_id, batch_id)):
+                return False
+            self._exec("DELETE FROM readings WHERE patient_id=? AND batch_id=?",
+                       (patient_id, batch_id))
+            self._exec("DELETE FROM import_batches WHERE patient_id=? AND id=?",
+                       (patient_id, batch_id))
+            return True
+
+    def events(self, patient_id: str) -> list[dict[str, Any]]:
+        return [{**dict(r), "timestamp": datetime.fromisoformat(r["timestamp"])} for r in
+                self._rows("SELECT id,kind,timestamp,note,label FROM events WHERE patient_id=? "
+                           "ORDER BY timestamp,id", (patient_id,))]
+
+    def add_event(self, patient_id: str, kind: str, timestamp: datetime,
+                  note: str, label: str | None) -> dict[str, Any]:
+        event_id = self._exec(
+            "INSERT INTO events (patient_id,kind,timestamp,note,label) VALUES (?,?,?,?,?)",
+            (patient_id, kind, _ts(timestamp), note, label),
+        )
+        return {"id": event_id, "kind": kind, "timestamp": timestamp, "note": note, "label": label}
+
+    def delete_event(self, patient_id: str, event_id: int) -> bool:
+        with self._lock:
+            return self._conn.execute("DELETE FROM events WHERE patient_id=? AND id=?",
+                                      (patient_id, event_id)).rowcount > 0

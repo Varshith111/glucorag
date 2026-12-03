@@ -41,6 +41,7 @@ export function WelcomePage() {
   const { notice } = useAuth();
   return (
     <div className="auth-page welcome">
+      <a className="skip-link" href="#main">Skip to content</a>
       <header className="auth-top">
         <Wordmark />
         <p className="auth-switch">
@@ -55,32 +56,50 @@ export function WelcomePage() {
         ) : null}
         <section className="welcome-hero" aria-labelledby="welcome-title">
           <div className="welcome-copy">
-            <h1 id="welcome-title">Where will your glucose be in an hour?</h1>
+            <h1 id="welcome-title">Your glucose. The next hour, in view.</h1>
             <p className="welcome-lede">
-              GlucoRAG reads the last two hours of your CGM readings and forecasts the next hour as a shaded range, drawn the way
-              an AGP report draws it. If a low or a high looks likely, it tells you when, and how low or high you could go.
+              See where your glucose may be heading, not just where it has been. GlucoRAG uses your
+              recent CGM readings to draw a forecast range for the hour ahead.
             </p>
             <div className="welcome-actions">
               <Link className="button button-primary button-large" to="/signup">
-                Create account
+                Use the website
               </Link>
-              <Link className="button button-large" to="/signin">
-                Sign in
+              <Link className="button button-large" to="/help/phone" state={{ from: '/welcome' }}>
+                Get the Android app
               </Link>
             </div>
+            <p>
+              On Android, forecasts run on your phone without an account or server. Use the website
+              for imports and history, or connect your phone to see its readings here.
+            </p>
             <ResearchNotice className="notice-block" />
           </div>
-          <figure className="welcome-figure">
+          <figure className="welcome-figure" aria-labelledby="example-title">
+            <div className="example-heading">
+              <h2 id="example-title">A little more context</h2>
+              <span className="example-label">Illustration, not live data</span>
+            </div>
+            <div className="example-reading">
+              <div>
+                <p className="muted">Example reading</p>
+                <p><strong className="example-value">124</strong> <span className="unit">mg/dL</span></p>
+              </div>
+              <p className="example-explanation">One reading is a moment.<br />A range shows the possibilities.</p>
+            </div>
             <FanIllustration />
-            <figcaption className="welcome-figure-caption" aria-hidden="true">
+            <div className="welcome-figure-caption" aria-hidden="true">
               <span>Readings so far</span>
-              <span>Now, and the next hour</span>
+              <span>Next hour</span>
+            </div>
+            <figcaption className="example-caption">
+              The solid line shows readings. The blue shading shows a forecast, widening as the future becomes less certain.
             </figcaption>
           </figure>
         </section>
 
         <section className="welcome-steps" aria-labelledby="steps-title">
-          <h2 id="steps-title">How it works</h2>
+          <h2 id="steps-title">From readings to a clearer picture</h2>
           <ol>
             <li>
               <h3>Tell it about yourself</h3>
@@ -95,9 +114,26 @@ export function WelcomePage() {
             </li>
             <li>
               <h3>See your next hour</h3>
-              <p>Your value now, which way it is heading, and the range you will most likely be in over the next hour.</p>
+              <p>Your latest value, its trend, and a range of possible glucose levels over the next hour.</p>
             </li>
           </ol>
+        </section>
+
+        <section className="welcome-paths" aria-labelledby="paths-title">
+          <div className="welcome-paths-intro">
+            <h2 id="paths-title">Use it where it works for you</h2>
+            <p>Your phone can forecast offline. The website gives your readings room to tell their story.</p>
+          </div>
+          <div className="welcome-path">
+            <h3>On the website</h3>
+            <p>Import readings, explore your history, or connect your phone. No sensor yet? Start with clearly labelled sample data.</p>
+            <Link to="/signup" className="button">Create a website account</Link>
+          </div>
+          <div className="welcome-path">
+            <h3>On Android</h3>
+            <p>Compute on your phone without an account or server. Wear OS also supports local forecasting with explicitly simulated readings.</p>
+            <Link to="/help/phone" state={{ from: '/welcome' }} className="button">Set up Android</Link>
+          </div>
         </section>
 
         <section className="welcome-who" aria-labelledby="who-title">
@@ -106,6 +142,11 @@ export function WelcomePage() {
             Adults with type 1 or type 2 diabetes who wear a continuous glucose monitor. The forecasting model learned from
             112 adults in Shanghai (12 with type 1, 100 with type 2), so it may be less accurate for people unlike them.
             Values show in mg/dL or mmol/L, whichever you read.
+          </p>
+          <p className="welcome-watch-note">
+            A watch does not measure glucose with its built-in sensors. Watch-only use currently means simulation,
+            not a direct CGM connection. Phone-fed readings still need the phone.
+            {' '}<Link to="/help/watch" state={{ from: '/welcome' }}>Read the watch setup guide</Link>.
           </p>
         </section>
       </main>

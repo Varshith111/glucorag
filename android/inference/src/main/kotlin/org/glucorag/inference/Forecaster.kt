@@ -1,7 +1,7 @@
-package org.glucorag.app.forecast
+package org.glucorag.inference
 
 import kotlinx.serialization.Serializable
-import org.glucorag.app.data.LocalProfile
+import org.glucorag.shared.ForecastProfile
 import org.glucorag.shared.CgmReading
 import org.glucorag.shared.Forecast
 import org.glucorag.shared.GlucoseUnit
@@ -38,7 +38,7 @@ class Forecaster(private val engine: ForecastEngine, private val zone: ZoneId) {
         stored: List<CgmReading>,
         firstSeen: Long?,
         latest: CgmReading?,
-        profile: LocalProfile?,
+        profile: ForecastProfile?,
         unit: GlucoseUnit,
         memory: AlertMemories,
         nowMs: Long,

@@ -16,7 +16,7 @@ import org.glucorag.app.data.QueuedReading
 import org.glucorag.app.data.Session
 import org.glucorag.app.data.SessionStore
 import org.glucorag.app.forecast.OnDevice
-import org.glucorag.app.forecast.Sensitivity
+import org.glucorag.inference.Sensitivity
 import org.glucorag.app.net.ApiResult
 import org.glucorag.app.net.GlucoApi
 import org.glucorag.app.net.ProfileIn
