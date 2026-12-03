@@ -1,4 +1,4 @@
-import { Info } from 'lucide-react';
+import { Activity, Info } from 'lucide-react';
 import { ICON } from './icon';
 
 export const RESEARCH_NOTICE = 'Research prototype. Not a medical device. Do not use it to make treatment decisions.';
@@ -6,8 +6,8 @@ export const RESEARCH_NOTICE = 'Research prototype. Not a medical device. Do not
 export function Wordmark({ large = false }: { large?: boolean }) {
   return (
     <span className={`wordmark${large ? ' wordmark-large' : ''}`}>
-      <span className="wordmark-name">GlucoRAG</span>
-      <span className="wordmark-sub">Your next hour of glucose</span>
+      <span className="wordmark-symbol" aria-hidden="true"><Activity size={26} strokeWidth={1.7} /></span>
+      <span className="wordmark-name">Gluco<span>RAG</span></span>
     </span>
   );
 }

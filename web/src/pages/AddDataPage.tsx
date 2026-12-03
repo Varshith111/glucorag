@@ -11,7 +11,6 @@ import { Field, FieldError } from '../components/Field';
 import { PageHeader } from '../components/PageHeader';
 import { ErrorState, Skeleton } from '../components/States';
 import { ICON } from '../components/icon';
-import { EventTimeline } from '../components/EventTimeline';
 import { ImportBatches } from '../components/ImportBatches';
 import { describedBy } from '../lib/aria';
 import { fmtInt } from '../lib/format';
@@ -551,7 +550,7 @@ export function AddDataPage() {
           </div>
         </section>
         <ImportBatches />
-        <EventTimeline />
+        <section className="sheet-section"><h2>Meals, movement and daily context</h2><p>Keep notes alongside your readings in your <Link to="/journal">Daily journal</Link>.</p></section>
       </div>
     </>
   );

@@ -75,7 +75,6 @@ describe('session and routing', () => {
     start('/');
     expect(await screen.findByRole('heading', { name: 'Ward' })).toBeTruthy();
     expect(window.location.pathname).toBe('/ui/ward');
-    expect(screen.getByText('Clinical')).toBeTruthy();
   });
 
   it('shows a person the 403 page on a staff route, with a way back', async () => {

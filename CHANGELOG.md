@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Integrated healthcare workspace:** teal-and-white layout with DM Sans/Manrope typography, coverage-qualified overview metrics, selectable chart windows and forecast horizons. Dedicated personal Alerts, Daily journal, Devices and research-help pages reuse the authenticated backend workflows. Existing imports, account settings, synthetic-data isolation, animated charts and printable reports are preserved.
 - **Live chart and reading motion:** preserve the existing glucose graph while smoothly transitioning lines and forecast ribbons on updates. Reading values use a short slide/fade rather than a numeric count-up. Reduced-motion preferences disable animation; print uses final chart geometry. Unchanged formatted readings do not replay their transition.
 - **Simpler everyday screens:** competitor-informed hierarchy puts the latest reading, plain trend and one 30-minute estimate first. Today uses one estimated-range ribbon; full forecast horizons, methodology and accuracy remain available on demand. History leads with the chart and everyday summaries, with optional statistics and reports. Demo identity, temporary-storage and stale/low/high warnings stay visible; printing includes all report context and restores closed disclosures afterward.
 - **Isolated demonstration workspace:** three reproducible synthetic scenarios, persistent per-reading provenance, independent profiles and replay clocks, and source-labelled CSV exports. Synthetic-marked files cannot be imported into personal data.
