@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Python CI:** explicitly verify a migrated profile exists before accessing it and narrow split-boundary values to timestamps before chronology comparisons, preserving the assertions without type-check suppressions.
 - **Alert self-care education:** source-linked food, activity, symptom, sleep, medication-safety and clinician-contact guidance on Overview and personal Alerts. Recorded readings, forecast-only risks, stale/unknown data and synthetic demonstrations are kept distinct. Includes conditional low-glucose first aid and emergency warning signs; no medication dosing or individualized treatment recommendations.
 - **Integrated healthcare workspace:** teal-and-white layout with DM Sans/Manrope typography, coverage-qualified overview metrics, selectable chart windows and forecast horizons. Dedicated personal Alerts, Daily journal, Devices and research-help pages reuse the authenticated backend workflows. Existing imports, account settings, synthetic-data isolation, animated charts and printable reports are preserved.
 - **Live chart and reading motion:** preserve the existing glucose graph while smoothly transitioning lines and forecast ribbons on updates. Reading values use a short slide/fade rather than a numeric count-up. Reduced-motion preferences disable animation; print uses final chart geometry. Unchanged formatted readings do not replay their transition.

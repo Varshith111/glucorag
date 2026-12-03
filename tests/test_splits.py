@@ -17,11 +17,23 @@ def test_shanghai_split_sizes_and_chronology_per_series():
     for sid in ("A", "B"):
         tr, va, te = (d[d["series_id"] == sid] for d in (train, val, test))
         assert (len(tr), len(va), len(te)) == (60, 20, 20)
-        assert tr["timestamp"].max() < va["timestamp"].min()
-        assert va["timestamp"].max() < te["timestamp"].min()
+        train_end = tr["timestamp"].max()
+        val_start = va["timestamp"].min()
+        val_end = va["timestamp"].max()
+        test_start = te["timestamp"].min()
+        assert isinstance(train_end, pd.Timestamp)
+        assert isinstance(val_start, pd.Timestamp)
+        assert isinstance(val_end, pd.Timestamp)
+        assert isinstance(test_start, pd.Timestamp)
+        assert train_end < val_start
+        assert val_end < test_start
 
 
 def test_ohio_train_val_split_is_chronological_and_disjoint():
     train, val = split_ohio_train(_frame(["A"], 100))
     assert (len(train), len(val)) == (75, 25)
-    assert train["timestamp"].max() < val["timestamp"].min()
+    train_end = train["timestamp"].max()
+    val_start = val["timestamp"].min()
+    assert isinstance(train_end, pd.Timestamp)
+    assert isinstance(val_start, pd.Timestamp)
+    assert train_end < val_start
