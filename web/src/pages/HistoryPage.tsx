@@ -202,7 +202,7 @@ export function HistoryPage() {
           <h2 id="alerts-heading">Alerts, {win.long}</h2>
           {alerts.isError ? <ErrorState error={alerts.error} title="Your alerts could not be loaded." onRetry={() => void alerts.refetch()} /> : null}
           {alerts.isPending ? <Skeleton label="Loading alerts" rows={2} /> : null}
-          {alerts.data && windowAlerts.length === 0 ? <p className="muted">No alerts in this window.</p> : null}
+          {alerts.data && windowAlerts.length === 0 ? <p className="muted">No alerts recorded in this window. This does not establish that glucose stayed within range or that readings were complete.</p> : null}
           {windowAlerts.length ? <PersonAlerts alerts={windowAlerts} unit={unit} today={today} /> : null}
         </section>
       </MentorReport>

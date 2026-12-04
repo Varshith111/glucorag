@@ -1,11 +1,12 @@
 """Runtime orchestration of one prediction cycle per CGM sample (architecture section 5).
 
-    reading -> validate -> persist + window buffer -> profile & cached StaticContext
+    reading -> validate -> persist + window buffer -> recorded threshold events
             -> ForecastEngine.predict -> risk engine -> de-dup -> persist prediction/alerts
 
 A look-back gap beyond the imputation limit skips inference and raises ``data_gap``; a
-patient whose history does not yet span one look-back window is ``warming_up`` (no forecast,
-no alert). The watchdog raises ``data_gap`` for patients without readings for longer than
+patient whose history does not yet span one look-back window is ``warming_up`` (no forecast).
+Recorded low/high events do not depend on either condition or on successful inference.
+The watchdog raises ``data_gap`` for patients without readings for longer than
 ``data_gap_min``. All state changes for one patient happen under a single lock, so the
 service is safe to call from the API's worker threads.
 """
@@ -266,6 +267,7 @@ class GlucoseService:
                     pid, (Reading(r.timestamp, r.glucose_mg_dl) for r in recent), first
                 )
                 self._observe(pid, last)
+                self._prime_dedup(pid, datetime.max)
 
     def _cache(self, stored: StoredProfile) -> _Patient:
         policy = AlertPolicy(stored.hypo_quantile, stored.hyper_quantile)
@@ -402,7 +404,11 @@ class GlucoseService:
             self.metrics.readings.inc()
             if reading.flag != "ok":
                 self.metrics.clipped.inc()
-            result = self._forecast(patient_id, patient, t, start)
+            alerts = self._record_reading_alerts(
+                patient_id, t, reading.glucose_mg_dl, source,
+                raw_mg_dl=reading.raw_mg_dl, range_flag=reading.flag,
+            )
+            result = self._forecast(patient_id, patient, t, start, alerts)
             result.range_flag = reading.flag
         if result.status == "predicted":
             self.metrics.cycle_latency.observe(result.cycle_ms / 1000)
@@ -483,9 +489,8 @@ class GlucoseService:
         self, patient_id: str, patient: _Patient, since: datetime,
     ) -> list[tuple[datetime, str]]:
         """Rebuild caches and affected derivations from the persisted reading timeline."""
-        timeline = [
-            Reading(r.timestamp, r.glucose_mg_dl) for r in self.storage.readings(patient_id)
-        ]
+        stored = self.storage.readings(patient_id)
+        timeline = [Reading(r.timestamp, r.glucose_mg_dl) for r in stored]
         self.buffer.forget(patient_id)
         self.dedup.forget(patient_id)
         if not timeline:
@@ -502,7 +507,14 @@ class GlucoseService:
                 start += 1
             self.buffer.load(patient_id, iter(timeline[start:i + 1]), first_seen)
             self._observe(patient_id, reading.timestamp)
-            result = self._forecast(patient_id, patient, reading.timestamp, time.perf_counter())
+            row = stored[i]
+            alerts = self._record_reading_alerts(
+                patient_id, row.timestamp, row.glucose_mg_dl, row.source,
+                batch_id=row.batch_id, raw_mg_dl=row.raw_mg_dl, range_flag=row.flag,
+            )
+            result = self._forecast(
+                patient_id, patient, reading.timestamp, time.perf_counter(), alerts,
+            )
             outcomes.append((reading.timestamp, result.status))
         self.buffer.load(
             patient_id,
@@ -545,7 +557,13 @@ class GlucoseService:
         until = before - timedelta(microseconds=1)
         snapshot: dict[str, tuple[bool, datetime | None]] = {}
         for alert in self.storage.alerts(patient_id, until=until):
-            snapshot[alert.type] = (True, alert.t_raised)
+            if alert.details.get("origin") == "reading":
+                key = f"reading:{alert.type}"
+                snapshot[key] = (True, alert.t_raised)
+                if alert.severity == "high":
+                    snapshot[f"{key}:level2"] = (True, alert.t_raised)
+            else:
+                snapshot[alert.type] = (True, alert.t_raised)
         predictions = self.storage.predictions(patient_id, until=until)
         if predictions:
             prediction = predictions[-1]
@@ -561,10 +579,85 @@ class GlucoseService:
             snapshot["data_gap"] = (
                 gap_raised is not None and gap_raised > prediction.t0, gap_raised,
             )
+        # Readings determine whether a previously recorded condition is still active.
+        # Legacy readings without a recorded onset/peak must leave that event armed for
+        # the next new reading, without synthesising any alerts during restoration.
+        readings = self.storage.readings(patient_id, until=until)
+        for kind in ("hypo", "hyper"):
+            key = f"reading:{kind}"
+            active = False
+            level2 = False
+            for reading in reversed(readings):
+                severity = self._reading_severity(kind, reading.glucose_mg_dl)
+                if severity is None:
+                    break
+                active = True
+                level2 = level2 or severity == "high"
+            last_raised = snapshot.get(key, (False, None))[1]
+            snapshot[key] = (active and last_raised is not None, last_raised)
+            peak_key = f"{key}:level2"
+            peak_raised = snapshot.get(peak_key, (False, None))[1]
+            snapshot[peak_key] = (level2 and peak_raised is not None, peak_raised)
         self.dedup.restore(patient_id, snapshot)
 
+    def _reading_severity(self, kind: str, value: float) -> str | None:
+        config = self.config.risk
+        if kind == "hypo":
+            if value <= config.hypo_mg_dl:
+                return "high" if value <= config.hypo_level2_mg_dl else "medium"
+        elif value >= config.hyper_mg_dl:
+            return "high" if value >= config.hyper_level2_mg_dl else "medium"
+        return None
+
+    def _record_reading_alerts(
+        self, patient_id: str, t: datetime, value: float, source: str,
+        batch_id: str | None = None, raw_mg_dl: float | None = None, range_flag: str = "ok",
+    ) -> list[StoredAlert]:
+        """Record threshold onsets and one level-2 escalation per continuous episode.
+
+        Internal reading keys never share forecast cooldowns. The level-2 key stays
+        active through level-1 readings until recovery, preventing oscillation spam.
+        """
+        alerts: list[StoredAlert] = []
+        for kind in ("hypo", "hyper"):
+            severity = self._reading_severity(kind, value)
+            key = f"reading:{kind}"
+            peak_key = f"{key}:level2"
+            onset = self.dedup.observe(patient_id, key, severity is not None, t)
+            escalation = False
+            if severity is None:
+                self.dedup.observe(patient_id, peak_key, False, t)
+            elif severity == "high":
+                escalation = self.dedup.observe(patient_id, peak_key, True, t)
+            if not (onset or escalation):
+                continue
+            if escalation and not onset:
+                # Future reentries cool down from the latest actual raise, including
+                # an escalation, rather than from the earlier level-1 onset.
+                snapshot = self.dedup.snapshot(patient_id)
+                snapshot[key] = (True, t)
+                self.dedup.restore(patient_id, snapshot)
+            threshold = (self.config.risk.hypo_mg_dl if kind == "hypo"
+                         else self.config.risk.hyper_mg_dl)
+            details: dict[str, object] = {
+                "origin": "reading", "value_mg_dl": value,
+                "threshold_mg_dl": threshold, "source": source,
+            }
+            if batch_id is not None:
+                details["batch_id"] = batch_id
+            if range_flag != "ok":
+                details["raw_mg_dl"] = raw_mg_dl
+                details["range_flag"] = range_flag
+            alerts.append(self._store_alert(
+                Alert(patient_id=patient_id, type=kind, horizon_min=0,
+                      severity=severity, t_raised=t),
+                t0=t, details=details,
+            ))
+        return alerts
+
     def _forecast(
-        self, patient_id: str, patient: _Patient, t: datetime, start: float
+        self, patient_id: str, patient: _Patient, t: datetime, start: float,
+        alerts: list[StoredAlert],
     ) -> CycleResult:
         meta = self.engine.meta
         if is_warming_up(self.buffer.first_seen(patient_id), t, meta.lookback_min,
@@ -572,7 +665,7 @@ class GlucoseService:
             return CycleResult(
                 patient_id=patient_id, timestamp=t, status="warming_up",
                 detail=f"history shorter than the {meta.lookback_min}-min look-back",
-                cycle_ms=_ms_since(start),
+                alerts=alerts, cycle_ms=_ms_since(start),
             )
         # Cycle alerts live on the patient's reading timeline: t_raised = reading time and the
         # cooldown is measured in event time, so a backfilled batch de-duplicates exactly like
@@ -583,7 +676,6 @@ class GlucoseService:
             prediction = self.engine.predict(patient_id, patient.ctx, history)
         except DataGapError as e:
             self.metrics.data_gaps.labels("cycle").inc()
-            alerts: list[StoredAlert] = []
             if self.dedup.observe(patient_id, "data_gap", True, t):
                 alerts.append(self._store_alert(
                     Alert(patient_id=patient_id, type="data_gap", severity="medium", t_raised=t),
@@ -598,7 +690,6 @@ class GlucoseService:
         flags = assess(prediction, self.config.risk, patient.policy)
         # Alerts read a narrower rule than the status (risk flags): see detectors.alerting.
         by_type = {f.type: f for f in alerting(flags, history[-1].glucose_mg_dl, self.config.risk)}
-        alerts = []
         with self.storage.transaction():
             self.storage.insert_prediction(prediction, inference_ms)
             self.dedup.observe(patient_id, "data_gap", False, t)
@@ -724,7 +815,11 @@ class GlucoseService:
     def _patient_risk(self, pid: str, patient: _Patient, now: datetime) -> PatientRisk:
         meta = self.engine.meta
         last = self.buffer.last_timestamp(pid)
-        active = self.dedup.active_types(pid)
+        # Only the public alert types leave the service; reading/level-2 keys are internal.
+        active = sorted({
+            kind.split(":")[1] if kind.startswith("reading:") else kind
+            for kind in self.dedup.active_types(pid)
+        })
         latest = self.storage.latest_prediction(pid) if last is not None else None
         stale = last is not None and is_stale(last, now, self.config.data_gap_min)
         flags: list[RiskFlag] = []

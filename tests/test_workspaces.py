@@ -266,3 +266,48 @@ def test_demo_replay_clock_never_changes_personal_freshness_even_after_restart(m
         restarted = c.get("/me/status").json()
         assert restarted["fresh"] is True and restarted["now"] == personal["now"]
         assert c.get("/me/status", headers=DEMO).json()["fresh"] is True
+
+
+def test_recorded_alert_history_isolated_across_workspaces_users_and_restart(make_client):
+    low = {"timestamp": "2024-01-02T00:00:00Z", "glucose": 65}
+    high_csv = "timestamp,glucose\n2024-01-02T00:00:00Z,250\n"
+    with make_client() as c:
+        _register(c)
+        c.put("/me/profile", json=PROFILE)
+        assert c.post("/me/readings", json=low).status_code == 200
+        personal = c.get("/me/alerts").json()
+        assert [(a["type"], a["horizon_min"]) for a in personal] == [("hypo", 0)]
+        assert personal[0]["details"]["source"] == "manual"
+        c.get("/me", headers=DEMO)
+        assert c.get("/me/alerts", headers=DEMO).json() == []
+        imported = c.post("/me/import", headers=DEMO, content=high_csv).json()
+        (demo,) = c.get("/me/alerts", headers=DEMO).json()
+        assert (demo["type"], demo["horizon_min"], demo["model_version"]) == ("hyper", 0, None)
+        assert demo["details"]["batch_id"] == imported["batch_id"]
+        assert demo["details"]["origin"] == "reading"
+        assert c.get("/me/alerts").json() == personal
+        c.post("/auth/logout")
+        _register(c, email="other@example.com")
+        c.put("/me/profile", json=PROFILE)
+        c.get("/me", headers=DEMO)
+        for headers in ({}, DEMO):
+            assert c.get("/me/alerts", headers=headers).json() == []
+
+    with make_client() as c:
+        c.post("/auth/login", json={"email": "a@example.com", "password": PASSWORD})
+        assert c.get("/me/alerts").json() == personal
+        assert c.get("/me/alerts", headers=DEMO).json() == [demo]
+        assert c.post("/me/readings", json={
+            **low, "timestamp": "2024-01-02T00:15:00Z",
+        }).status_code == 200
+        assert c.get("/me/alerts").json() == personal  # no duplicate on restart
+        assert c.post("/me/sample", headers=DEMO, json={
+            "scenario": "overnight_low",
+        }).status_code == 200
+        recorded = [a for a in c.get("/me/alerts", headers=DEMO).json()
+                    if a["details"].get("origin") == "reading"]
+        assert recorded and all(a["details"]["source"] == "synthetic" for a in recorded)
+        assert c.get("/me/alerts").json() == personal
+        assert c.delete("/me/readings", headers=DEMO).status_code == 204
+        assert c.get("/me/alerts", headers=DEMO).json() == []
+        assert c.get("/me/alerts").json() == personal

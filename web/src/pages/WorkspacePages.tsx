@@ -17,19 +17,21 @@ export function NotificationsPage() {
   const status = useMeStatus(paused);
   return <>
     <PageHeader title="Your alerts" refresh={{ updatedAt: alerts.dataUpdatedAt }}>
-      <p className="page-lede">Review the latest glucose forecasts and data gaps in this workspace.</p>
+      <p className="page-lede">Review recorded lows and highs, next-hour forecast warnings and data gaps in this workspace.</p>
     </PageHeader>
     <GlucoseGuidance me={me.isError ? undefined : me.data} status={status.isError ? undefined : status.data} />
     <div className="sheet">
       <section className="sheet-section">
-        <p>These are recorded alerts, not a live emergency service. Check the <Link to="/">Overview</Link> for your latest reading and forecast. This website does not send background or emergency notifications.</p>
+        <p>This is alert history, not a live emergency service. A recorded low or high describes a stored reading at the time shown; a forecast warning describes an estimate, not a measurement. Check the <Link to="/">Overview</Link> for the latest reading and forecast.</p>
+        <p>Recorded-reading alerts do not need a ready forecast. Forecast warnings may be unavailable while the model warms up, during data gaps or after a prediction failure. The website does not send background or emergency notifications, including when it is closed.</p>
+        {me.data?.workspace === 'demo' || me.data?.provenance?.synthetic ? <p className="muted">Synthetic data: these alerts demonstrate software behavior, not your glucose or clinical accuracy. Demo and personal alert histories stay separate.</p> : null}
         {me.isPending || alerts.isPending ? <Skeleton label="Loading your alerts" rows={4} /> : null}
         {me.isError ? <ErrorState error={me.error} title="Your settings could not be loaded." onRetry={() => void me.refetch()} /> : null}
         {alerts.isError ? <ErrorState error={alerts.error} title="Alerts could not be loaded." onRetry={() => void alerts.refetch()} /> : null}
         {alerts.data && me.data ? alerts.data.length ? <>
           <p className="caption">Showing the latest {alerts.data.length} alerts, up to 100. Times use your browser’s time zone.</p>
           <PersonAlerts alerts={alerts.data} unit={me.data.unit} today={tryParseApiTime(status.data?.now)} />
-        </> : <p className="muted">No alerts have been recorded in this workspace. This does not establish that your glucose is safe or that readings are current.</p> : null}
+        </> : <p className="muted">No alerts have been recorded in this workspace. An empty history does not mean your glucose is safe or that readings are current. Check the latest reading and its timestamp in the Overview; do not wait for a website alert if you have symptoms.</p> : null}
       </section>
     </div>
   </>;

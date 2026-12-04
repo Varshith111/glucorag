@@ -1,8 +1,8 @@
 import { ChevronDown } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { AlertType, StoredAlert } from '../api/types';
-import { ALERT_LABEL, alertSentence } from '../lib/alerts';
+import type { StoredAlert } from '../api/types';
+import { alertLabel, alertSentence, isRecordedReadingAlert } from '../lib/alerts';
 import { formatApiTime, formatTime, formatWhen, tryParseApiTime, type WallTime } from '../lib/time';
 import { PriorityChip } from './PriorityChip';
 import { AlertTypeIcon } from './StatusIcon';
@@ -21,6 +21,7 @@ interface Props {
 
 /** The secondary line: where the alert came from. */
 function alertMeta(a: StoredAlert): string | null {
+  if (isRecordedReadingAlert(a)) return `Reading recorded at ${formatApiTime(a.t_raised)}. This is a historical event, not a current glucose check.`;
   if (a.type === 'data_gap') {
     const last = typeof a.details.last_reading === 'string' ? a.details.last_reading : null;
     return last ? `Last reading ${formatApiTime(last)}.` : null;
@@ -29,12 +30,12 @@ function alertMeta(a: StoredAlert): string | null {
   return `Forecast made at ${formatApiTime(a.t0)}${a.model_version ? ` by model ${a.model_version}` : ''}.`;
 }
 
-/** One alert: time, patient, type, what it says and its priority; forecast details on expand. */
+/** One historical alert: event time, patient, origin, value and priority. */
 export function AlertRow({ alert: a, showPatient, today }: Props) {
   const [open, setOpen] = useState(false);
   const metaId = useId();
   const raised = tryParseApiTime(a.t_raised);
-  const label = ALERT_LABEL[a.type as AlertType] ?? a.type;
+  const label = alertLabel(a);
   const meta = alertMeta(a);
 
   return (

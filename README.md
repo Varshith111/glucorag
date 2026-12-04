@@ -133,7 +133,25 @@ For frontend development: `cd web && npm run dev` (Vite on :5173, API proxied to
 - App downloads (public): `GET /downloads` (where to get the apps), `GET /download/phone.apk` and `/download/watch.apk` (when configured, `application/vnd.android.package-archive`)
 - `GET /metrics` (Prometheus), `GET /healthz`, `/ui/` (website)
 
-**Alerts** fire when the person's selected forecast quantile reaches ≤ 70 mg/dL (hypo) or ≥ 180 (hyper) within the hour, with two exceptions that cut noise: no hyper alert while the latest reading is already ≥ 180 and no hypo alert while it is already ≤ 70 (Today already says "High now" / "Low now"), and a hyper alert needs the quantile to reach at least 190 (10 above the threshold) at some horizon. Hypo alerts keep no margin. The status ("at risk") is unaffected, and the phone's on-device alerts follow the same rule.
+**Website alert history** includes two separate kinds of glucose events:
+- **Recorded low/high:** a stored reading at or below 70 mg/dL or at or above 180 mg/dL. These are saved even during forecast warm-up or a data gap, independently of sensitivity. Entries show the reading time and value—not a claim that an old reading is current.
+- **Forecast warning:** the selected model estimate crosses a limit within the next hour while the latest reading is not already beyond that limit. High forecasts also need to reach 190 mg/dL (the default 10 mg/dL margin); low forecasts have no extra margin. The phone's on-device forecast rule is unchanged.
+
+Repeated readings in one continuous low/high episode do not create repeated events. A recovery
+and same-direction reentry is subject to a default 30-minute cooldown. A first escalation to
+≤54 or ≥250 mg/dL can create an additional event independently of the initial onset cooldown.
+Recorded and predicted events have separate repeat tracking. Fast changes within the limits alone
+do not create a separate rate-of-change alarm.
+
+**Alert sensitivity** offers Standard warnings, More warnings and Most warnings. These check
+progressively broader forecast estimates; they do not change low/high limits, readings, treatment
+or personal targets. Broader estimates can produce additional false alarms, not validated risk
+probabilities or guaranteed earlier warnings.
+
+Existing historical records are not silently rewritten on upgrade. New readings and timeline
+replay record these events; reload a synthetic demo scenario to regenerate its demonstration
+history. Demo and personal histories remain isolated. This website is not an emergency service
+and does not deliver background notifications when closed; keep the CGM's own alarms enabled.
 
 **Live accuracy (drift):** each stored forecast is matched to the reading nearest its 30- and 60-minute target (within half the sampling interval; forecasts without one are left out). `GET /model/accuracy` returns rolling 7- and 30-day RMSE, MAE and 50 %/80 % band coverage for the cohort, each model version and each patient, a 30-day daily series with alert counts, and a warning when the served version's 7-day RMSE is more than 25 % above its evaluation's test RMSE. The staff Model page shows it.
 

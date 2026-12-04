@@ -115,3 +115,23 @@ def test_alerts_after_id_returns_only_newer_oldest_first(make_client):
         capped = c.get("/me/alerts", params={"after_id": 0, "limit": 2}, headers=auth).json()
         assert [a["id"] for a in capped] == ids[:2]
         assert c.get("/me/alerts", params={"after_id": ids[-1]}, headers=auth).json() == []
+
+
+def test_batch_records_warmup_readings_with_phone_provenance(make_client):
+    with make_client() as c:
+        auth = _phone(c)
+        readings = [{"timestamp": _aware(T0 + i * STEP), "glucose_mg_dl": value}
+                    for i, value in enumerate([65, 60, 50, 120, 250])]
+        assert _post(c, auth, list(reversed(readings))).json()["accepted"] == 5
+        alerts = c.get("/me/alerts", params={"after_id": 0}, headers=auth).json()
+        assert [(a["type"], a["horizon_min"], a["severity"]) for a in alerts] == [
+            ("hypo", 0, "medium"), ("hypo", 0, "high"), ("hyper", 0, "high"),
+        ]
+        assert [datetime.fromisoformat(a["t_raised"]) for a in alerts] == [
+            (T0 + i * STEP).astimezone() for i in (0, 2, 4)
+        ]
+        assert all(a["model_version"] is None and a["details"]["origin"] == "reading"
+                   and a["details"]["source"] == "phone" for a in alerts)
+        assert _post(c, auth, readings).json()["already_present"] == 5
+        assert c.get("/me/alerts", params={"after_id": alerts[-1]["id"]},
+                     headers=auth).json() == []

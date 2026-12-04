@@ -221,3 +221,214 @@ def test_hyper_alert_gate_leaves_status_at_risk(tmp_path, upper, latest, alerted
     assert [a.type for a in results[-1].alerts] == (["hyper"] if alerted else [])
     row = svc.patient_status("p1")
     assert row.status == "at_risk" and [f.type for f in row.risk] == ["hyper"]
+
+
+@pytest.mark.parametrize(
+    ("value", "kind", "severity", "threshold"),
+    [(70.0, "hypo", "medium", 70.0), (54.0, "hypo", "high", 70.0),
+     (180.0, "hyper", "medium", 180.0), (250.0, "hyper", "high", 180.0)],
+)
+def test_recorded_reading_alerts_during_warmup(tmp_path, value, kind, severity, threshold):
+    svc = _service(tmp_path, clock=ManualClock(T0))
+    svc.register_profile(profile())
+    result = svc.ingest("p1", T0, value, source="manual")
+    assert result.status == "warming_up" and result.prediction is None
+    (alert,) = result.alerts
+    assert (alert.type, alert.horizon_min, alert.severity) == (kind, 0, severity)
+    assert alert.t_raised == alert.t0 == T0
+    assert alert.model_version is None
+    assert alert.details == {
+        "origin": "reading", "value_mg_dl": value, "threshold_mg_dl": threshold,
+        "source": "manual",
+    }
+    assert svc.storage.alerts("p1") == [alert]
+    assert svc.patient_status("p1").active_alerts == [kind]
+
+
+@pytest.mark.parametrize(("value", "kind"), [(65.0, "hypo"), (190.0, "hyper")])
+def test_recorded_reading_alerts_without_predictive_risk(tmp_path, value, kind):
+    svc = _service(tmp_path)
+    svc.register_profile(profile())
+    _feed(svc, 8)
+    result = svc.ingest("p1", T0 + 8 * STEP, value)
+    assert result.status == "predicted" and result.risk == []
+    assert [(a.type, a.horizon_min) for a in result.alerts] == [(kind, 0)]
+
+
+@pytest.mark.parametrize(
+    ("levels", "value", "kind"),
+    [([40, 50, 60, 90, 120, 130, 140], 65.0, "hypo"),
+     ([100, 120, 140, 160, 200, 210, 220], 190.0, "hyper")],
+)
+def test_forecast_cooldown_never_suppresses_recorded_onset(tmp_path, levels, value, kind):
+    svc = _service(tmp_path, levels=levels)
+    svc.register_profile(profile())
+    (forecast,) = _feed(svc, 8)[-1].alerts
+    assert forecast.type == kind
+    assert forecast.horizon_min is not None and forecast.horizon_min > 0
+    (observed,) = svc.ingest("p1", T0 + 8 * STEP, value).alerts
+    assert observed.type == kind and observed.horizon_min == 0
+    assert observed.details["origin"] == "reading" and observed.model_version is None
+    assert svc.patient_status("p1").active_alerts == [kind]
+    assert not svc.ingest("p1", T0 + 9 * STEP, value).alerts
+
+
+@pytest.mark.parametrize(("moderate", "severe", "kind"), [
+    (65.0, 54.0, "hypo"), (190.0, 250.0, "hyper"),
+])
+def test_recorded_episode_escalates_once_without_repeat_spam(tmp_path, moderate, severe, kind):
+    svc = _service(tmp_path)
+    svc.register_profile(profile())
+    samples = [(0, moderate), (5, moderate), (10, severe), (15, moderate),
+               (20, severe), (45, severe)]
+    alerts = [a for minute, value in samples for a in
+              svc.ingest("p1", T0 + timedelta(minutes=minute), value).alerts]
+    assert [(a.type, a.severity, a.t_raised) for a in alerts] == [
+        (kind, "medium", T0), (kind, "high", T0 + timedelta(minutes=10)),
+    ]
+
+
+@pytest.mark.parametrize("value", [65.0, 190.0])
+def test_recorded_recovery_reentry_respects_actual_raise_cooldown(tmp_path, value):
+    svc = _service(tmp_path)
+    svc.register_profile(profile())
+    samples = [(0, value), (5, 120.0), (10, value), (15, 120.0), (30, value)]
+    alerts = [a for minute, glucose in samples for a in
+              svc.ingest("p1", T0 + timedelta(minutes=minute), glucose).alerts]
+    assert [a.t_raised for a in alerts] == [T0, T0 + timedelta(minutes=30)]
+
+
+@pytest.mark.parametrize(("moderate", "severe"), [(65.0, 54.0), (190.0, 250.0)])
+def test_recorded_escalation_bypasses_suppressed_reentry(tmp_path, moderate, severe):
+    svc = _service(tmp_path)
+    svc.register_profile(profile())
+    for minute, value in [(0, moderate), (5, 120.0), (10, moderate)]:
+        svc.ingest("p1", T0 + timedelta(minutes=minute), value)
+    (alert,) = svc.ingest("p1", T0 + timedelta(minutes=15), severe).alerts
+    assert alert.horizon_min == 0 and alert.severity == "high"
+
+
+def test_recorded_alert_survives_data_gap_and_prediction_failure(tmp_path, monkeypatch):
+    svc = _service(tmp_path)
+    svc.register_profile(profile())
+    _feed(svc, 8)
+    result = svc.ingest("p1", T0 + 13 * STEP, 65.0)
+    assert result.status == "data_gap"
+    assert [(a.type, a.horizon_min) for a in result.alerts] == [("hypo", 0), ("data_gap", None)]
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("injected prediction failure")
+
+    monkeypatch.setattr(svc.engine, "predict", fail)
+    with pytest.raises(RuntimeError, match="injected prediction failure"):
+        svc.ingest("p1", T0 + 14 * STEP, 260.0, source="phone")
+    alert = svc.storage.alerts("p1")[-1]
+    assert alert.type == "hyper" and alert.t_raised == T0 + 14 * STEP
+    assert alert.details["source"] == "phone" and alert.details["value_mg_dl"] == 260.0
+
+
+def test_recorded_alert_uses_stored_clipped_value_not_raw_input(tmp_path):
+    svc = _service(tmp_path)
+    svc.register_profile(profile())
+    (alert,) = svc.ingest("p1", T0, 39.0).alerts
+    assert alert.details["value_mg_dl"] == svc.storage.readings("p1")[0].glucose_mg_dl == 40.0
+    assert alert.details["raw_mg_dl"] == 39.0 and alert.details["range_flag"] == "clipped_low"
+
+
+@pytest.mark.parametrize("value", [65.0, 190.0])
+def test_restart_restores_recorded_cooldown_after_recovery(tmp_path, value):
+    db = tmp_path / "recorded.sqlite"
+    svc = _service(tmp_path, db=db)
+    svc.register_profile(profile())
+    svc.ingest("p1", T0, value)
+    svc.ingest("p1", T0 + timedelta(minutes=5), 120.0)
+    svc.storage.close()
+    restarted = _service(tmp_path, db=db)
+    assert not restarted.ingest("p1", T0 + timedelta(minutes=10), value).alerts
+    restarted.ingest("p1", T0 + timedelta(minutes=15), 120.0)
+    assert len(restarted.ingest("p1", T0 + timedelta(minutes=30), value).alerts) == 1
+
+
+def test_restart_restores_recorded_peak_and_latest_escalation_cooldown(tmp_path):
+    db = tmp_path / "recorded.sqlite"
+    svc = _service(tmp_path, db=db)
+    svc.register_profile(profile())
+    for minute, value in [(0, 65.0), (5, 54.0), (10, 65.0)]:
+        svc.ingest("p1", T0 + timedelta(minutes=minute), value)
+    svc.storage.close()
+    restarted = _service(tmp_path, db=db)
+    assert not restarted.ingest("p1", T0 + timedelta(minutes=15), 54.0).alerts
+    restarted.ingest("p1", T0 + timedelta(minutes=20), 120.0)
+    assert not restarted.ingest("p1", T0 + timedelta(minutes=30), 65.0).alerts
+    restarted.ingest("p1", T0 + timedelta(minutes=31), 120.0)
+    assert len(restarted.ingest("p1", T0 + timedelta(minutes=35), 65.0).alerts) == 1
+
+
+@pytest.mark.parametrize(("value", "kind", "severity"), [
+    (65.0, "hypo", "medium"), (54.0, "hypo", "high"),
+    (190.0, "hyper", "medium"), (250.0, "hyper", "high"),
+])
+def test_restart_arms_next_recorded_alert_for_legacy_history(tmp_path, value, kind, severity):
+    db = tmp_path / "legacy.sqlite"
+    svc = _service(tmp_path, db=db)
+    svc.register_profile(profile())
+    svc.storage.insert_reading("p1", T0, value, value, "ok", source="import")
+    svc.storage.close()
+    restarted = _service(tmp_path, db=db)
+    assert restarted.storage.alerts("p1") == []
+    assert restarted.patient_status("p1").active_alerts == []
+    (alert,) = restarted.ingest("p1", T0 + STEP, value).alerts
+    assert (alert.type, alert.horizon_min, alert.severity) == (kind, 0, severity)
+    assert alert.details["origin"] == "reading" and alert.t_raised == T0 + STEP
+    assert not restarted.ingest("p1", T0 + 2 * STEP, value).alerts
+    assert restarted.storage.alerts("p1") == [alert]
+
+
+@pytest.mark.parametrize(("moderate", "severe"), [(65.0, 54.0), (190.0, 250.0)])
+def test_restart_does_not_restore_unrecorded_legacy_peak(tmp_path, moderate, severe):
+    db = tmp_path / "legacy_peak.sqlite"
+    svc = _service(tmp_path, db=db)
+    svc.register_profile(profile())
+    svc.storage.insert_reading("p1", T0, severe, severe, "ok", source="import")
+    svc.storage.close()
+    restarted = _service(tmp_path, db=db)
+    (onset,) = restarted.ingest("p1", T0 + STEP, moderate).alerts
+    assert onset.severity == "medium"
+    restarted.storage.close()
+    restarted = _service(tmp_path, db=db)
+    assert restarted.storage.alerts("p1") == [onset]
+    (escalation,) = restarted.ingest("p1", T0 + 2 * STEP, severe).alerts
+    assert escalation.severity == "high" and escalation.t_raised == T0 + 2 * STEP
+    assert not restarted.ingest("p1", T0 + 3 * STEP, severe).alerts
+    assert restarted.storage.alerts("p1") == [onset, escalation]
+
+
+def test_restart_restores_forecast_cooldown_independently_of_recorded_alerts(tmp_path):
+    db = tmp_path / "forecast.sqlite"
+    svc = _service(tmp_path, db=db, levels=[40, 50, 60, 90, 120, 130, 140])
+    svc.register_profile(profile())
+    _feed(svc, 8)
+    svc.storage.close()
+    restarted = _service(tmp_path, db=db)
+    assert not restarted.ingest("p1", T0 + 8 * STEP, 120.0).alerts
+    (alert,) = restarted.ingest("p1", T0 + 8 * STEP + timedelta(minutes=5), 65.0).alerts
+    assert alert.details["origin"] == "reading" and alert.horizon_min == 0
+
+
+@pytest.mark.parametrize(("value", "kind"), [(80.0, "hypo"), (160.0, "hyper")])
+def test_recorded_events_use_configured_thresholds_not_forecast_quantiles(tmp_path, value, kind):
+    svc = _service(tmp_path, config=ServiceConfig(risk=RiskConfig(
+        hypo_mg_dl=80.0, hyper_mg_dl=160.0,
+    )))
+    svc.register_profile(profile(), AlertPolicy(hypo_quantile=0.10, hyper_quantile=0.90))
+    (alert,) = svc.ingest("p1", T0, value).alerts
+    assert alert.type == kind and alert.details["threshold_mg_dl"] == value
+    assert "quantile" not in alert.details
+
+
+def test_fast_changes_inside_thresholds_do_not_fabricate_recorded_events(tmp_path):
+    svc = _service(tmp_path)
+    svc.register_profile(profile())
+    for minute, value in enumerate([100.0, 179.9, 70.1, 150.0]):
+        assert not svc.ingest("p1", T0 + timedelta(minutes=minute), value).alerts
+    assert svc.storage.alerts("p1") == []

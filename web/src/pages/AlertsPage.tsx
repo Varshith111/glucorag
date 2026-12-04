@@ -80,8 +80,8 @@ export function AlertsPage() {
               <label htmlFor={ids.type}>Type</label>
               <select id={ids.type} value={type} onChange={(e) => setType(e.target.value as AlertType | '')}>
                 <option value="">All types</option>
-                <option value="hyper">Hyper predicted</option>
-                <option value="hypo">Hypo predicted</option>
+                <option value="hyper">High: recorded or predicted</option>
+                <option value="hypo">Low: recorded or predicted</option>
                 <option value="data_gap">Data gap</option>
               </select>
             </div>
@@ -148,7 +148,7 @@ export function AlertsPage() {
                 </button>
               </>
             ) : (
-              <p>No alerts yet. Alerts appear here when a forecast crosses 70 or 180 mg/dL or a sensor stops reporting.</p>
+              <p>No alerts recorded. This history can include recorded lows or highs, forecast warnings and data gaps; an empty list does not establish safety or current readings. Forecasts may be unavailable during warm-up, gaps or prediction failures. This website does not send background or emergency notifications.</p>
             )}
           </Empty>
         ) : null}
