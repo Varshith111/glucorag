@@ -3,8 +3,8 @@ import { Download, LogOut, Trash2 } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api/errors';
-import { ME_KEY, useMe, useMeStatus } from '../api/hooks';
-import type { MeInfo, MeStatus, ProfileInput, Sensitivity, Unit } from '../api/types';
+import { ME_KEY, useMe } from '../api/hooks';
+import type { MeInfo, ProfileInput, Sensitivity, Unit } from '../api/types';
 import { useAccount, useApi, useAuth } from '../auth/context';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, FieldError, PasswordInput } from '../components/Field';
@@ -15,29 +15,28 @@ import { ErrorState, Skeleton } from '../components/States';
 import { ICON } from '../components/icon';
 import { DevicesSection } from '../components/DevicesSection';
 import { saveBlob } from '../lib/download';
-import { quantileIndex, sortForecast } from '../lib/forecast';
-import { fmtInt } from '../lib/format';
-import { formatDateTime, formatWhen, tryParseApiTime } from '../lib/time';
+import { fmtInt, fmtQuantile } from '../lib/format';
+import { formatDateTime, tryParseApiTime } from '../lib/time';
 import { UNITS, formatGlucose } from '../lib/units';
 
 const SENSITIVITIES: { key: Sensitivity; label: string; q: [number, number]; text: string }[] = [
   {
     key: 'standard',
-    label: 'Standard',
+    label: 'Standard warnings',
     q: [0.25, 0.75],
-    text: 'Uses the inner model quantiles (q0.25 and q0.75) to flag a low or high threshold crossing.',
+    text: 'Checks the narrower estimates. Fewer forecast warnings than the other options, but may miss a possible low or high they flag.',
   },
   {
     key: 'cautious',
-    label: 'Cautious',
+    label: 'More warnings',
     q: [0.1, 0.9],
-    text: 'Uses wider model quantiles (q0.10 and q0.90), which can flag threshold crossings that Standard does not.',
+    text: 'Checks broader estimates. May warn when Standard warnings does not, including warnings that turn out to be false alarms.',
   },
   {
     key: 'very_cautious',
-    label: 'Very cautious',
+    label: 'Most warnings',
     q: [0.02, 0.98],
-    text: 'Uses the outer model quantiles (q0.02 and q0.98), which can flag additional threshold crossings. An alert does not mean the event will happen.',
+    text: 'Checks the broadest estimates. Can produce additional warnings that turn out not to happen.',
   },
 ];
 
@@ -105,31 +104,15 @@ function ProfileSection({ me }: { me: MeInfo }) {
   );
 }
 
-/** Lowest lower edge and highest upper edge over the next hour of the latest forecast, per setting. */
-function bandEdges(status: MeStatus | undefined, q: [number, number]): [number, number] | null {
-  const p = status?.prediction;
-  if (!p) return null;
-  const f = sortForecast(p);
-  const lo = quantileIndex(f.quantiles, q[0]);
-  const hi = quantileIndex(f.quantiles, q[1]);
-  if (lo < 0 || hi < 0) return null;
-  const lows = f.values.map((row) => row[lo] ?? Number.NaN).filter(Number.isFinite);
-  const highs = f.values.map((row) => row[hi] ?? Number.NaN).filter(Number.isFinite);
-  if (!lows.length || !highs.length) return null;
-  return [Math.min(...lows), Math.max(...highs)];
-}
 
 function SensitivitySection({ me }: { me: MeInfo }) {
   const save = useSaveProfile(me);
-  const status = useMeStatus(true, me.readings.count > 0);
   const name = useId();
-  const current = me.profile?.sensitivity ?? 'standard';
-  const [choice, setChoice] = useState<Sensitivity>(current);
+  const current = me.profile?.sensitivity;
+  const [choice, setChoice] = useState<Sensitivity>(current ?? 'standard');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const t0 = tryParseApiTime(status.data?.prediction?.t0);
-  const now = tryParseApiTime(status.data?.now);
   const unit = me.unit;
   const lowLine = formatGlucose(me.model.hypo_mg_dl, unit);
   const highLine = formatGlucose(me.model.hyper_mg_dl, unit);
@@ -141,8 +124,7 @@ function SensitivitySection({ me }: { me: MeInfo }) {
     setSaved(null);
     try {
       await save({ sensitivity: choice });
-      await status.refetch();
-      setSaved('Saved. Today and new alerts use this setting.');
+      setSaved('Saved. New forecast warnings use this setting. Recorded-reading alerts are unchanged.');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -155,35 +137,58 @@ function SensitivitySection({ me }: { me: MeInfo }) {
       <div className="settings-head">
         <h2 id="sensitivity-heading">Alert sensitivity</h2>
         <p className="muted">
-          Which model quantiles are checked for a low (at or below {lowLine}) or a high (at or above {highLine} {unit}).
-          Wider ranges can produce more alerts; these settings do not specify validated probabilities or guarantee earlier warnings.
+          Choose how broadly the model checks for a possible low or high in the next hour. Broader estimates can produce more warnings,
+          including false alarms; no option guarantees an earlier warning.
+        </p>
+        <p className="muted">
+          All options use the same limits: low at or below {lowLine} {unit}, high at or above {highLine} {unit}.
+          Alerts from recorded readings do not depend on this choice and can be saved before a forecast is ready.
+        </p>
+        <p className="muted">
+          Low glucose can cause shakiness, sweating or confusion; repeated highs warrant care-team review.
+          Symptoms alone cannot diagnose a low or high—check a current reading. <Link to="/notifications">Read glucose safety guidance</Link>.
+        </p>
+        <p className="muted">
+          This changes forecast warnings only—not your readings, treatment or personal medical targets. Follow your clinician’s care plan.
         </p>
       </div>
       <form className="form" onSubmit={(e) => void submit(e)}>
-        <fieldset className="radio-cards">
+        <fieldset className="radio-cards" disabled={busy}>
           <legend className="visually-hidden">Alert sensitivity</legend>
-          {SENSITIVITIES.map((s) => {
-            const edges = bandEdges(status.data, s.q);
-            return (
-              <label key={s.key} className="radio-card">
-                <input type="radio" name={name} value={s.key} checked={choice === s.key} onChange={() => setChoice(s.key)} />
-                <span className="radio-card-body">
-                  <span className="radio-card-title">
-                    {s.label}
-                    {current === s.key ? <span className="chip chip-clock">Current</span> : null}
-                  </span>
-                  <span className="radio-card-text">{s.text}</span>
-                  {edges ? (
-                    <span className="radio-card-preview num">
-                      Your forecast{t0 !== null ? ` from ${formatWhen(t0, now)}` : ''} with this setting: {formatGlucose(edges[0], unit)}{' '}
-                      to {formatGlucose(edges[1], unit)} {unit}
-                    </span>
-                  ) : null}
+          {SENSITIVITIES.map((s) => (
+            <label key={s.key} className="radio-card">
+              <input type="radio" name={name} value={s.key} checked={choice === s.key} onChange={() => { setChoice(s.key); setSaved(null); }} />
+              <span className="radio-card-body">
+                <span className="radio-card-title">
+                  {s.label}
+                  {current === s.key ? <span className="chip chip-clock">Current</span> : null}
                 </span>
-              </label>
-            );
-          })}
+                <span className="radio-card-text">{s.text}</span>
+              </span>
+            </label>
+          ))}
         </fieldset>
+        <details className="format-help">
+          <summary>How warnings and repeat alerts work</summary>
+          <p>
+            These options select model estimates, not validated probabilities. They do not change the forecast itself.
+            Forecast warnings check for a new crossing while the latest reading is still inside the relevant limit.
+          </p>
+          <ul>
+            {SENSITIVITIES.map((s) => <li key={s.key}>{s.label}: {fmtQuantile(s.q[0])} for lows and {fmtQuantile(s.q[1])} for highs.</li>)}
+          </ul>
+          <p>
+            The default high-forecast rule also requires the selected estimate to reach {formatGlucose(me.model.hyper_mg_dl + 10, unit)} {unit}
+            {' '}({formatGlucose(10, unit)} {unit} above the high limit) at some point in the next hour. The low-forecast rule has no extra margin.
+            Recorded high readings use {highLine} {unit}, without this forecast margin.
+          </p>
+          <p>
+            Repeated readings during the same low or high event do not each create an alert. After recovery, another same-level event
+            can be held back by the default 30-minute cooldown. Worsening to a severe low or high can create a separate higher-priority alert.
+            Recorded-reading and forecast warnings have separate repeat-alert rules.
+          </p>
+          <p>Warnings can be missed or turn out not to happen. Synthetic demo results show software behavior, not clinical accuracy.</p>
+        </details>
         {error ? (
           <p className="form-error" role="alert">
             {error}

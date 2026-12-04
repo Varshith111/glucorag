@@ -328,7 +328,7 @@ export function PatientPage() {
           </div>
           {alerts.isPending ? <Skeleton label="Loading alerts" rows={3} /> : null}
           {alerts.isError ? <ErrorState error={alerts.error} title="The alerts could not be loaded." onRetry={() => void alerts.refetch()} /> : null}
-          {alerts.data && patientAlerts.length === 0 ? <p className="muted">No alerts raised for this patient.</p> : null}
+          {alerts.data && patientAlerts.length === 0 ? <p className="muted">No alerts recorded for this patient. This does not establish safety or current readings; forecasts may be unavailable during warm-up, gaps or prediction failures.</p> : null}
           {patientAlerts.length ? (
             <ul className="alert-list">
               {patientAlerts.map((a) => (

@@ -13,13 +13,14 @@ International Consensus on Time in Range: < 54 and > 250 mg/dL, applied inclusiv
   * ``medium`` – first crossing within ``urgent_horizon_min``, or a level-2 value later;
   * ``low``    – only level-1 crossings beyond ``urgent_horizon_min``.
 
-:func:`assess` gives the risk flags (status: "at risk"). :func:`alerting` narrows them to the
-flags that raise an alert, to keep notifications for news the person can act on:
-  * no hyper alert while the latest reading is already ``>= hyper_mg_dl``, no hypo alert while
-    it is already ``<= hypo_mg_dl`` (the status already says "High now" / "Low now");
-  * a hyper alert also needs the selected quantile ``>= hyper_mg_dl + hyper_alert_margin_mg_dl``
-    (190 by default) at some horizon; hypo alerts keep no margin (safety).
-The phone's on-device engine implements the same rule.
+:func:`assess` gives the forecast risk flags (status: "at risk"). :func:`alerting` narrows
+them to flags that raise a predictive alert:
+  * no same-direction forecast alert while the latest reading is already outside the
+    threshold; the service records that reading as a separate zero-horizon event;
+  * a hyper forecast alert also needs the selected quantile
+    ``>= hyper_mg_dl + hyper_alert_margin_mg_dl`` (190 by default) at some horizon;
+    hypo forecast alerts keep no margin (safety).
+The phone's on-device engine implements the same forecast gate.
 """
 
 from dataclasses import dataclass

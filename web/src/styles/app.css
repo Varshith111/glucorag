@@ -2910,11 +2910,6 @@ a.button:not(.button-primary) {
   color: var(--ink-2);
 }
 
-.radio-card-preview {
-  font-size: var(--fs-row);
-  font-weight: 600;
-}
-
 .settings-actions,
 .account-side {
   display: flex;

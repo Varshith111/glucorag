@@ -249,7 +249,7 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
           </div>
           {alertsError ? <ErrorState error={alertsError} title="Your alerts could not be loaded." onRetry={retryAlerts} /> : null}
           {!alerts && !alertsError ? <Skeleton label="Loading alerts" rows={2} /> : null}
-          {alerts && alerts.length === 0 ? <p className="overview-empty-alerts">No alerts recorded yet. Alerts appear here when the model flags a possible low, high, or data gap.</p> : null}
+          {alerts && alerts.length === 0 ? <p className="overview-empty-alerts">No alerts recorded in this workspace. This does not mean glucose is safe: check the latest reading and its time. Recorded lows and highs do not need a ready forecast; forecast warnings may be unavailable during warm-up or gaps. No background or emergency notifications are sent.</p> : null}
           {alerts && alerts.length ? <PersonAlerts alerts={alerts} unit={unit} today={now} /> : null}
         </section>
       </div>
