@@ -69,7 +69,7 @@ export function App() {
   const [queryClient] = useState(makeQueryClient);
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename="/ui" future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter basename="/ui">
         <AuthProvider>
           <Routes>
             {/* Install help is open to everyone: set-up, Settings and signed-out visitors link here. */}

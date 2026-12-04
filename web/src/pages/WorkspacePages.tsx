@@ -4,6 +4,7 @@ import { DevicesSection } from '../components/DevicesSection';
 import { EventTimeline } from '../components/EventTimeline';
 import { PageHeader } from '../components/PageHeader';
 import { PersonAlerts } from '../components/PersonAlerts';
+import { GlucoseGuidance } from '../components/GlucoseGuidance';
 import { ErrorState, Skeleton } from '../components/States';
 import { useRefresh } from '../components/refresh';
 import { tryParseApiTime } from '../lib/time';
@@ -18,6 +19,7 @@ export function NotificationsPage() {
     <PageHeader title="Your alerts" refresh={{ updatedAt: alerts.dataUpdatedAt }}>
       <p className="page-lede">Review the latest glucose forecasts and data gaps in this workspace.</p>
     </PageHeader>
+    <GlucoseGuidance me={me.isError ? undefined : me.data} status={status.isError ? undefined : status.data} />
     <div className="sheet">
       <section className="sheet-section">
         <p>These are recorded alerts, not a live emergency service. Check the <Link to="/">Overview</Link> for your latest reading and forecast. This website does not send background or emergency notifications.</p>

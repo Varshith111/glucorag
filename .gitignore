@@ -1,7 +1,15 @@
 __pycache__/
 *.py[cod]
 
+# Local environment files; keep shareable examples and templates visible.
 .env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
+!.env.*.sample
+!.env.*.template
 .venv/
 
 .pytest_cache/
@@ -16,9 +24,25 @@ build/
 /models/
 # Local runtime state
 *.sqlite
+*.sqlite3
 *.db
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db-wal
+*.db-shm
+*.db-journal
 /logs/
 # Dashboard build output (built from web/ by `npm run build`, CI and Docker)
 glucorag/api/static/
 web/node_modules/
 .idea/
+
+# OS metadata
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini

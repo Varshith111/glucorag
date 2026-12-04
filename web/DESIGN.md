@@ -23,6 +23,15 @@ Statistics disclose evidence coverage and missing data. The 70–180 mg/dL stati
 
 Forecast ribbons are nominal model quantiles, not validated probabilities or guarantees. Full horizons, methodology and actual matched accuracy evidence are optional disclosures rather than default dashboard prose. Research notices must not be hidden by the new visual hierarchy.
 
+“What you can do next” provides source-linked general education on Overview and personal Alerts.
+It is not generated treatment advice. Detailed food/activity/symptom/sleep/medication/clinician
+topics are disclosed on demand; emergency warning signs remain visible. Historical alerts never
+select current guidance. Synthetic data receives educational-only context; unknown provenance,
+future/invalid timestamps and readings older than 15 minutes cannot select recorded-reading
+guidance. A local clock expires that context even if polling is paused. A prediction is not a
+confirmed low/high and never authorizes sugar, exercise or medication changes. Content requires
+clinical review before any patient-facing clinical deployment.
+
 ## Motion and accessibility
 
 Chart lines and ribbons use 650ms ease-out geometry transitions. Reading values use a 500ms slide/fade, keyed by the formatted value; unchanged values do not replay motion. Never count through invented glucose values. Status and safety colors update immediately.

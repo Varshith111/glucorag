@@ -5,6 +5,7 @@ import { useMe, useMeAccuracy, useMeAlerts, useMeHistory, useMeStatus } from '..
 import type { MeAccuracy, MeHistory, MeInfo, MeStatus, StoredAlert, Unit } from '../api/types';
 import { AddDataChoices } from '../components/AddDataChoices';
 import { GlucoseFigure } from '../components/GlucoseFigure';
+import { GlucoseGuidance } from '../components/GlucoseGuidance';
 import { ForecastTable } from '../components/ForecastTable';
 import { ForecastExplanation } from '../components/ForecastExplanation';
 import { PageHeader } from '../components/PageHeader';
@@ -224,6 +225,7 @@ function TodayContent({ me, s, history, alerts, alertsError, retryAlerts, accura
           <a href="#overview-forecast-details" onClick={() => setDetailsOpen(true)}>Understand this forecast</a>
         </section>
       </div>
+      <GlucoseGuidance me={me} status={s} />
 
       <div className="overview-support">
         <details id="overview-forecast-details" className="overview-card overview-details" open={detailsOpen} onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>

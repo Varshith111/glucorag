@@ -4,6 +4,33 @@ This project forecasts blood glucose 15–60 minutes ahead, with uncertainty ban
 
 > **Research use only.** This is not a medical device. See `docs/RISK_REGISTER.md` and `docs/MODEL_CARD.md`.
 
+## Start here
+
+| Task | Guide |
+|---|---|
+| Run the website and API | [Setup](#setup) and [serving](#the-app-serving-accounts-and-the-website) |
+| Develop the website | [Web README](web/README.md), [design](web/DESIGN.md) |
+| Build or install the phone/watch apps | [Android README](android/README.md) |
+| Understand model evidence and safety limits | [Model card](docs/MODEL_CARD.md), [risk register](docs/RISK_REGISTER.md) |
+| Check a change before opening a PR | [Development checks](#development) |
+
+### Repository areas
+
+| Directory | Contents |
+|---|---|
+| `glucorag/` | Python API, storage, forecasting, training and data-processing source |
+| `web/` | Website source and frontend checks; builds into ignored `glucorag/api/static/` |
+| `android/` | Phone, Wear OS, shared rules and shared on-device inference |
+| `tests/` | Python behavior and integration tests |
+| `docker/`, `.github/workflows/` | Container definitions and automated checks |
+| `docs/`, `reports/` | Safety/model documentation, design history and checked-in research results |
+| `assets/`, root presentation files and `build_*.py` | Research presentation material, separate from runtime application code |
+
+Local datasets (`data/`), trained server models (`models/`), databases, logs, virtual environments
+and generated builds are not source files and must not be committed. Android's bundled inference
+model and documented development signing key are intentional exceptions; never use that key for
+production signing. Existing presentation files are retained rather than moved or deleted.
+
 ## Layout
 | Package | Responsibility |
 |---|---|
@@ -20,8 +47,16 @@ This project forecasts blood glucose 15–60 minutes ahead, with uncertainty ban
 
 ## Setup
 ```bash
-uv venv && source .venv/bin/activate
-uv pip install -e ".[dev,sim]"
+uv venv
+uv pip install -e ".[dev]"
+source .venv/bin/activate
+```
+
+Python 3.12+ is required. Install Node.js 22 for the website and JDK 17 plus the Android SDK
+for mobile development. Optional research tooling is installed separately:
+
+```bash
+uv pip install -e ".[sim,export]"  # simulator and ONNX export/parity checks
 ```
 
 **Data:**
@@ -54,7 +89,7 @@ glucorag-release --artifact models/shanghai-v1 --data-root data/raw/shanghai \
 Build the website once (output goes to `glucorag/api/static/`), then start the server:
 ```bash
 (cd web && npm ci && npm run build)
-GLUCORAG_MODEL_PATH=models/shanghai-v1 GLUCORAG_SIM_REPORT=reports/sim/report.json glucorag-serve
+GLUCORAG_MODEL_PATH=models/shanghai-v1 GLUCORAG_SIM_REPORT=reports/sim/report.json uv run --no-sync python -m glucorag.api
 # GLUCORAG_MODEL_PATH=models serves whichever version models/CURRENT names
 ```
 Open **http://127.0.0.1:8000/ui/** and choose **Use the website** to create an account, or **Get the Android app** for phone-only use without an account or server. Each website account gets its own forecast:
@@ -165,8 +200,58 @@ install and set-up steps: `android/README.md`.
 Full results: `docs/MODEL_CARD.md`, `reports/`.
 
 ## Development
+
+Run these from the repository root after installing the development dependencies above.
+`uv run --no-sync` uses the existing environment; it does not install missing tools.
+
+### Python
+
 ```bash
-ruff check . && pyright && pytest -q
+uv run --no-sync ruff check .
+uv run --no-sync pyright
+uv run --no-sync pytest -q
 ```
 
-CI is in `.github/workflows/ci.yml`; pre-commit hooks are in `.pre-commit-config.yaml`.
+Simulator/export tests need the optional `sim,export` dependencies; without them those modules
+are skipped. CI installs these extras. Comparison against the local trained Shanghai artifact
+also requires `models/shanghai-v1/`; that private artifact is not committed. Simulator reports
+need at least one full day (`--days 1`). Do not suppress diagnostics to make CI green.
+
+### Website
+
+```bash
+cd web
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+### Android and Wear OS
+
+With JDK 17 and the SDK configured as described in [android/README.md](android/README.md):
+
+```bash
+cd android
+./gradlew :shared:testDebugUnitTest :inference:testDebugUnitTest \
+  :phone:testDebugUnitTest :wear:testDebugUnitTest \
+  :phone:lintDebug :wear:lintDebug :phone:assembleDebug :wear:assembleDebug
+```
+
+### Container
+
+With Docker running, from the repository root:
+
+```bash
+docker build -f docker/Dockerfile -t glucorag:local .
+```
+
+The standard image mounts model artifacts at runtime; Render packaging uses the separate,
+allowlisted staging process documented above. Do not remove the root exclusions for private
+data/models simply to build the Render image from a developer checkout.
+
+CI is in [`.github/workflows/ci.yml`](.github/workflows/ci.yml); pre-commit hooks are in
+`.pre-commit-config.yaml`. Checks run for open pull requests and pushes to `main`. After a PR is
+merged, create a new branch and PR for further work—pushing to the old branch does not update
+`main` or reopen the merged PR.

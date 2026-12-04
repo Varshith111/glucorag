@@ -31,3 +31,27 @@ Residual ratings assume the listed controls are in place.
 | R19 | Someone else's phone joins the account | A pairing code or QR seen over the shoulder, in a screenshot or a photo; guessing codes | Someone reads or adds glucose data | 3 | 2 | Codes are made only from a signed-in browser session of a personal account (not with a device token); 40 random bits, single use, valid 10 min, a new code cancels the previous one; stored only as SHA-256; failed redemptions throttled per client address; a paired phone appears under Connected devices and can be disconnected | S3 P1 |
 | R20 | Simulated readings taken for real ones | The phone's "Try with simulated readings" demo left on; its readings upload to the account and drive forecasts and alerts like a sensor's | False alarm, or false reassurance if someone reads the made-up trace as their glucose | 4 | 2 | Off by default; Today shows "Simulated readings, not from a sensor" with **Stop** while it runs; the source reads "Simulated" in Settings and on the Source screen; a Settings toggle; stops on sign-out, sign-in and pairing; documented in `android/README.md` | S4 P1 |
 | R21 | Forecast accuracy drifts after release | New sensors, a different population, behaviour changes, a different sampling interval | Missed or false alerts | 4 | 3 | Every stored forecast is matched to the reading that arrives at its 30- and 60-min target (± half the sampling interval); `GET /model/accuracy` gives rolling 7- and 30-day RMSE/MAE and 50 %/80 % band coverage per model version and patient, with a daily series; the staff Model page warns when the served version's 7-day RMSE exceeds its test RMSE by more than 25 % (from 20 matched forecasts); each person's Today shows how close their 30-min forecast came over the last 7 days | S4 P2 |
+
+## Educational self-care content
+
+Overview and personal Alerts include general education sourced from CDC low-glucose treatment,
+CDC glucose management/ketoacidosis guidance and NIDDK healthy-living guidance. This is not a
+clinically validated decision-support feature or a clinician-reviewed treatment plan.
+
+Risk: users may interpret contextual education as a personalized instruction, act on synthetic or
+predicted values, delay emergency care, or change medication. Controls: explicit distinction
+between recorded readings and forecasts; confirmation using a meter/CGM and the user's care plan;
+synthetic-only educational framing; no current interpretation for unknown source, invalid/future
+timestamps, server-stale readings or wall-clock age over 15 minutes; periodic local age updates
+even while polling is paused. Historical alert rows never select the current guidance state.
+
+Food first-aid instructions are conditional on a confirmed low, being awake and able to swallow;
+children need their own plan. Emergency warning signs and unsafe-swallowing precautions are
+visible without opening detail sections. Activity content does not recommend exercising away a
+high or exercising with lows/ketones. No insulin or other medication dose changes are provided.
+Sleep is not presented as acute treatment. Contact/report links do not claim a clinician has been
+notified. Sources and lack of product-specific clinical review are disclosed in the UI.
+
+Residual clinical risk remains unassessed; clinical review, usability evaluation and an appropriate
+regulatory process are prerequisites to clinical use. The app cannot verify reported readings,
+symptoms, active insulin, pregnancy, pediatric needs, comorbidities or an individual's care plan.

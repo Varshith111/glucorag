@@ -52,7 +52,9 @@ def test_v0_database_upgrades(tmp_path):
     [reading] = storage.readings("p-a")
     assert reading.glucose_mg_dl == 100 and reading.source == "unknown"
     assert reading.batch_id is None
-    assert storage.profile("p-a").profile == profile
+    stored_profile = storage.profile("p-a")
+    assert stored_profile is not None
+    assert stored_profile.profile == profile
     assert storage.profile_unit("p-a") == "mg/dL"
     event = storage.add_event("p-a", "meal", NOW, "Lunch", None)
     assert storage.events("p-a")[0]["id"] == event["id"]
