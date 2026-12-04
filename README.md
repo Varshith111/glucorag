@@ -17,6 +17,7 @@ This project forecasts blood glucose 15–60 minutes ahead, with uncertainty ban
 | `glucorag/ingest`, `features`, `risk`, `notify`, `service.py`, `api` | Runtime pipeline: ingest → window buffer → engine → risk → de-duplicated alerts → store → FastAPI |
 | `glucorag/sim` | In-silico predictive low-glucose suspend trial (simglucose) with CVGA |
 | `glucorag/release.py` | Release gates and model promotion |
+| `glucorag/export`, `edge/` | ONNX export for the phone; C export and the CMSIS-DSP model for microcontrollers |
 
 ## Setup
 ```bash
@@ -125,6 +126,13 @@ complications, a tile and an app. Run the server on your home network
 Connect a phone and scan the QR code with the phone app. The website's help pages
 (`/ui/help/phone`, `/ui/help/watch`) walk through getting and installing both apps. Build,
 install and set-up steps: `android/README.md`.
+
+## On a microcontroller (C, CMSIS-DSP)
+`glucorag-export-c` writes a model as C source; `edge/` runs it with CMSIS-DSP on a Cortex-M4F,
+the paper's nRF52832. With `shanghai-d24` (hidden size 24) the C model is within 0.0002 mg/dL of
+PyTorch on 200 test windows, also on an emulated Cortex-M4F, and the firmware image needs
+170 KB of flash and about 7.4 KB of RAM (paper: 282.4 KB and 14.7 KB). Run time and power are not
+measured. See `edge/README.md`.
 
 ## Results (`shanghai-v1`, ShanghaiDM test split)
 - **RMSE:** 12.04 ± 3.02 mg/dL at 30 min and 21.21 ± 6.01 at 60 min. The paper reports 12.7 ± 3.8 and 21.7 ± 6.9.

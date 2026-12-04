@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- **EPS-TFT in C on CMSIS-DSP** (`edge/`), the paper's edge step. `glucorag-export-c` writes an artifact's weights as `const float` arrays, a model descriptor and parity cases. `edge/src/eps_tft.c` runs the forward pass with CMSIS-DSP kernels, with no heap.
+  - `shanghai-d24`: max |C − PyTorch| 0.000137 mg/dL on 200 test windows (host) and 0.000168 on an emulated Cortex-M4F (QEMU mps2-an386).
+  - nRF52832 firmware image: 174,140 B flash, 6,688 B static RAM plus an 880 B stack (paper: 282.4 KB, 14.7 KB).
+  - CI job `edge` checks host and Cortex-M4F parity, and that the image links within the nRF52832's 512 KB flash and 64 KB RAM.
+
 ## 0.7.0 — 2026-10-08
 - **Phone app 0.3.0: works without a server.** The EPS-TFT model runs on the phone (ONNX Runtime 1.21.1; `model.onnx` 1.2 MB in the APK), so forecasts, alerts, Today and the watch work offline and away from home.
   - Connect offers **Use on this phone only** (no account; details and 7 days of readings stay on the phone) or **Connect to a GlucoRAG server**. Connecting later uploads the stored readings and sends About you if the account lacks it; signing out asks whether to keep the phone's data.

@@ -35,6 +35,7 @@ glucorag-replay = "glucorag.ingest.adapters:main"
 glucorag-evaluate = "glucorag.evaluate.run:main"
 glucorag-release = "glucorag.release:main"
 glucorag-export-onnx = "glucorag.export.onnx_export:main"
+glucorag-export-c = "glucorag.export.c_export:main"
 glucorag-bench = "glucorag.bench.run:main"
 
 [project.optional-dependencies]
