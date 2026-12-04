@@ -222,12 +222,16 @@ def _synthetic_inputs(meta: ModelMeta, n: int, seed: int) -> tuple[FloatArray, .
 
 
 def _dataset_inputs(
-    meta: ModelMeta, data_root: Path, n: int, seed: int
+    meta: ModelMeta, data_root: Path, n: int, seed: int, ohio_profiles: Path | None = None,
 ) -> tuple[FloatArray, ...]:
     from glucorag.data.pipeline import load_dataset, make_windows
 
     max_gap = int(meta.train_config.get("max_gap_min", 60))
-    data = load_dataset(meta.dataset, data_root, max_gap, None)
+    data = load_dataset(meta.dataset, data_root, max_gap, ohio_profiles)
+    # Dataset loading fits fresh training statistics; parity must use the artifact's.
+    data.glucose_norm = meta.glucose_normalizer()
+    data.static_encoder = meta.encoder()
+    data.test["glucose_z"] = data.glucose_norm.transform(data.test["glucose_mg_dl"])
     windows, static = make_windows(data, "test", meta.lookback_min, meta.horizon_min)
     rng = np.random.default_rng(seed)
     idx = np.sort(rng.choice(len(windows), size=min(n, len(windows)), replace=False))
@@ -269,6 +273,7 @@ def cases_source(
 def export(
     artifact: str | Path, out_dir: str | Path, data_root: str | Path | None = None,
     n_cases: int = DEFAULT_CASES, seed: int = 0,
+    ohio_profiles: str | Path | None = None,
 ) -> dict[str, Any]:
     """Write the model and parity sources for ``artifact`` into ``out_dir``; return a summary."""
     model, meta = load_artifact(resolve_artifact(artifact))
@@ -280,7 +285,11 @@ def export(
     (out / MODEL_C).write_text(source)
 
     if data_root is not None:
-        inputs, origin = _dataset_inputs(meta, Path(data_root), n_cases, seed), "test split"
+        inputs = _dataset_inputs(
+            meta, Path(data_root), n_cases, seed,
+            Path(ohio_profiles) if ohio_profiles is not None else None,
+        )
+        origin = "test split"
     else:
         inputs, origin = _synthetic_inputs(meta, n_cases, seed), "synthetic"
     expected = reference_mg_dl(model, meta, *inputs)
@@ -310,10 +319,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     p.add_argument("--model", required=True, help="artifact directory (or registry root)")
     p.add_argument("--out", required=True, help="directory for the generated C files")
     p.add_argument("--data-root", default=None, help="draw parity cases from the test split")
+    p.add_argument("--ohio-profiles", default=None, help="OhioT1DM demographics CSV")
     p.add_argument("--cases", type=int, default=DEFAULT_CASES)
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args(argv)
-    summary = export(args.model, args.out, args.data_root, args.cases, args.seed)
+    summary = export(
+        args.model, args.out, args.data_root, args.cases, args.seed, args.ohio_profiles,
+    )
     print(json.dumps(summary, indent=2))
 
 

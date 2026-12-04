@@ -22,6 +22,8 @@
 #define DK (EPS_TFT_D / EPS_TFT_HEADS)
 /* Widest layer input: the encoder VSN's flattened (past glucose, past time) embedding. */
 #define MAX_IN (2 * EPS_TFT_D)
+/* The encoder VSN emits two selection weights even when the model width is one. */
+#define MAX_OUT ((D) > 2 ? (D) : 2)
 
 #if EPS_TFT_D % EPS_TFT_HEADS
 #error "EPS_TFT_D must be divisible by EPS_TFT_HEADS"
@@ -54,7 +56,7 @@ static void layer_norm(const eps_layer_norm_t *f, float *x, uint16_t n) {
 
 /* y = z_l * sigmoid(z_g), [z_l, z_g] = W x + b; y has f->out / 2 elements. */
 static void glu(const eps_linear_t *f, const float *x, float *y) {
-    static float z[2 * D];
+    static float z[2 * MAX_OUT];
     const uint16_t n = f->out / 2;
     linear(f, x, z);
     for (uint16_t i = 0; i < n; i++) y[i] = z[i] * sigmoid(z[n + i]);
@@ -62,7 +64,7 @@ static void glu(const eps_linear_t *f, const float *x, float *y) {
 
 /* y = LN(skip(p) + GLU(W_a ELU(W_p p + W_e e) + b_a)); e may be NULL. */
 static void grn(const eps_grn_t *f, const float *p, const float *e, float *y) {
-    static float hidden[D], ctx[D], a[D], gated[D];
+    static float hidden[D], ctx[D], a[MAX_OUT], gated[MAX_OUT];
     const uint16_t n = f->a.out;
     linear(&f->p, p, hidden);
     if (f->e.w != NULL && e != NULL) {

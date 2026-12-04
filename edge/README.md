@@ -31,6 +31,15 @@ make arm-size     # nRF52832 firmware image: flash and RAM; the link fails if it
 Needs `make`, a C compiler, `arm-none-eabi-gcc` with newlib, and `qemu-system-arm`. On Debian
 or Ubuntu: `apt install build-essential gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm`.
 
+For OhioT1DM test-split cases, also pass `--ohio-profiles path/to/demographics.csv`
+(columns `patient_id,age,gender`). Dataset cases use the artifact's saved glucose and
+static-feature normalizers, even when the supplied dataset differs from its training snapshot.
+
+Parity rejects nonfinite forecasts or references, not just numerical differences above tolerance.
+CI also exercises the smallest supported model under address/undefined-behavior sanitizers.
+The firmware-fit gate uses a hidden-size-24, four-head model with synthetic weights to match
+the deployment architecture; it checks resource fit, not trained-model accuracy or hardware power.
+
 ## API
 ```c
 eps_tft_context_t ctx;

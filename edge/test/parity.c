@@ -1,6 +1,6 @@
 /*
  * Parity: the C model against the PyTorch forecasts in eps_tft_cases.h.
- * Exits 0 when every horizon and quantile is within EPS_TFT_TOLERANCE_MG_DL.
+ * Exits 0 when every horizon and quantile is finite and within EPS_TFT_TOLERANCE_MG_DL.
  */
 #include <math.h>
 #include <stdio.h>
@@ -28,7 +28,10 @@ int main(void) {
         double case_worst = 0.0;
         for (int j = 0; j < EPS_TFT_H; j++) {
             for (int q = 0; q < EPS_TFT_Q; q++) {
-                const double diff = fabs((double)out[j][q] - (double)case_expected_mg_dl[n][j][q]);
+                const double actual = (double)out[j][q];
+                const double expected = (double)case_expected_mg_dl[n][j][q];
+                const double diff = isfinite(actual) && isfinite(expected)
+                    ? fabs(actual - expected) : INFINITY;
                 sum += diff;
                 if (diff > case_worst) case_worst = diff;
             }
@@ -49,7 +52,7 @@ int main(void) {
     printf("stack high-water mark: %lu bytes\n", stack);
 #endif
     if (failures) {
-        printf("FAIL: %d cases above %.0e mg/dL\n", failures, EPS_TFT_TOLERANCE_MG_DL);
+        printf("FAIL: %d cases nonfinite or above %.0e mg/dL\n", failures, EPS_TFT_TOLERANCE_MG_DL);
         return 1;
     }
     printf("PASS: all within %.0e mg/dL\n", EPS_TFT_TOLERANCE_MG_DL);

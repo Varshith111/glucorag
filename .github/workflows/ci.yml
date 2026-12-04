@@ -91,7 +91,7 @@ jobs:
       - name: C vs PyTorch (host, Cortex-M4F on QEMU) and nRF52832 fit
         env:
           GLUCORAG_REQUIRE_EDGE_TOOLS: "1"
-        run: uv run --no-sync pytest -q -rs tests/test_export_c.py
+        run: uv run --no-sync pytest -q -rs tests/test_export_c.py tests/test_edge_safety.py
 
   docker:
     runs-on: ubuntu-latest

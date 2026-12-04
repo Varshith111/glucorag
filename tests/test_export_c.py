@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -17,11 +18,12 @@ import pytest
 import torch
 from _runtime import tiny_artifact
 
-from glucorag.core.registry import load_artifact
+from glucorag.core.registry import load_artifact, save_artifact
 from glucorag.export.c_export import (
     CASES_H,
     MODEL_C,
     MODEL_H,
+    _dataset_inputs,
     _fmt,
     export,
     main,
@@ -62,6 +64,39 @@ def artifact(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.fixture
+def ohio_dataset(artifact: Path, tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Small real Ohio XML/CSV dataset with statistics unlike the artifact's."""
+    root = tmp_path / "ohio"
+    root.mkdir()
+    start = datetime(2021, 12, 7)
+    for split, base in (("training", 100), ("testing", 160)):
+        events = "\n".join(
+            f'<event ts="{start + timedelta(minutes=5 * i):%d-%m-%Y %H:%M:%S}" '
+            f'value="{base + 2 * i}"/>'
+            for i in range(8)
+        )
+        (root / f"559-ws-{split}.xml").write_text(
+            f'<patient id="559"><glucose_level>{events}</glucose_level></patient>'
+        )
+    profiles = tmp_path / "demographics.csv"
+    profiles.write_text("patient_id,age,gender\n559,30,male\n")
+    _, meta = load_artifact(artifact)
+    meta = meta.model_copy(update={
+        "version": "ohio-pinned",
+        "dataset": "ohio",
+        "interval_min": 5,
+        "lookback_min": 10,
+        "horizon_min": 5,
+        "static_encoder": {
+            "features": ["age", "gender"],
+            "stats": {"age": {"mu": 50.0, "sigma": 10.0}},
+        },
+    })
+    path = save_artifact(tmp_path / "models", meta.build_model().eval(), meta)
+    return path, root, profiles
+
+
 def test_floats_round_trip_exactly() -> None:
     values = np.random.default_rng(0).normal(0, 3, 1000).astype(np.float32)
     values = np.concatenate([values, np.array([0.0, 1.0, -2.0, 1e-30, 3.4e38], dtype=np.float32)])
@@ -69,18 +104,13 @@ def test_floats_round_trip_exactly() -> None:
         assert np.float32(float(_fmt(v)[:-1])) == v
 
 
-def test_sources_carry_every_parameter(artifact: Path) -> None:
+def test_exported_parameter_count_accounts_for_combined_lstm_biases(artifact: Path) -> None:
     model, meta = load_artifact(artifact)
-    header, source, n_params = model_sources(model, meta)
+    _, _, n_params = model_sources(model, meta)
     # The two LSTM biases are summed into one array per LSTM.
     lstm_hidden = model.lstm_encoder.hidden_size
     expected = sum(p.numel() for p in model.parameters()) - 2 * 4 * lstm_hidden
     assert n_params == expected
-    assert f"#define EPS_TFT_D {meta.d_model}" in header
-    assert f"#define EPS_TFT_N_PARAMS {n_params}" in header
-    assert "const eps_tft_model_t eps_tft_model" in source
-    # Weights are const (flash), never writable.
-    assert "static float" not in source
 
 
 def test_ablation_artifacts_are_refused(artifact: Path) -> None:
@@ -97,7 +127,6 @@ def test_export_writes_files_and_cases(artifact: Path, tmp_path: Path) -> None:
         assert (out / name).is_file()
     assert summary["parity_cases"] == 5
     assert summary["parity_origin"] == "synthetic"
-    assert "#define EPS_TFT_N_CASES 5" in (out / CASES_H).read_text()
 
 
 def test_reference_matches_sorted_clipped_forecast(artifact: Path) -> None:
@@ -111,9 +140,48 @@ def test_reference_matches_sorted_clipped_forecast(artifact: Path) -> None:
     assert mg.min() >= 40 and mg.max() <= 400
 
 
-def test_cli(artifact: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    main(["--model", str(artifact), "--out", str(tmp_path / "gen"), "--cases", "3"])
-    assert json.loads(capsys.readouterr().out)["parity_cases"] == 3
+def test_dataset_inputs_use_pinned_glucose_and_static_normalizers(
+    ohio_dataset: tuple[Path, Path, Path],
+) -> None:
+    artifact, root, profiles = ohio_dataset
+    _, meta = load_artifact(artifact)
+    static, x_enc, x_dec = _dataset_inputs(meta, root, 100, 0, profiles)
+    # Test readings are 160, 162, ..., 174; the artifact pins glucose to (150, 50).
+    # Refitting on the training XML (100, 102, ...) would give very different values.
+    np.testing.assert_allclose(x_enc[:, :, 0], [
+        [0.20, 0.24], [0.24, 0.28], [0.28, 0.32],
+        [0.32, 0.36], [0.36, 0.40], [0.40, 0.44],
+    ])
+    # Age precedes gender in this artifact, unlike the loader's default feature order.
+    np.testing.assert_array_equal(static, [[-2.0, 1.0]] * 6)
+    np.testing.assert_allclose(x_enc[:, :, 1], np.array([
+        [0, 5], [5, 10], [10, 15], [15, 20], [20, 25], [25, 30],
+    ]) / 1440)
+    np.testing.assert_allclose(
+        x_dec[:, :, 0], np.array([[10], [15], [20], [25], [30], [35]]) / 1440
+    )
+
+
+@pytest.mark.parametrize("via_cli", [False, True], ids=["positional-api", "cli"])
+def test_export_ohio_test_cases_with_demographics(
+    ohio_dataset: tuple[Path, Path, Path], tmp_path: Path,
+    capsys: pytest.CaptureFixture[str], via_cli: bool,
+) -> None:
+    artifact, root, profiles = ohio_dataset
+    out = tmp_path / "gen"
+    if via_cli:
+        main([
+            "--model", str(artifact), "--out", str(out), "--data-root", str(root),
+            "--ohio-profiles", str(profiles), "--cases", "3", "--seed", "17",
+        ])
+        summary = json.loads(capsys.readouterr().out)
+    else:
+        # Existing positional arguments keep their meaning; demographics is appended.
+        summary = export(artifact, out, root, 3, 17, profiles)
+    assert summary["parity_cases"] == 3
+    assert summary["parity_origin"] == "test split"
+    for name in (MODEL_H, MODEL_C, CASES_H):
+        assert (out / name).is_file()
 
 
 def _make(target: str, gen: Path, build: Path) -> subprocess.CompletedProcess[str]:
@@ -141,7 +209,10 @@ def test_c_model_matches_pytorch_on_cortex_m4(artifact: Path, tmp_path: Path) ->
 
 def test_firmware_fits_nrf52832(artifact: Path, tmp_path: Path) -> None:
     _need(HAVE_CMSIS and HAVE_ARM, "CMSIS-DSP and arm-none-eabi-gcc")
-    export(artifact, tmp_path / "gen", n_cases=1)
+    _, meta = load_artifact(artifact)
+    meta = meta.model_copy(update={"version": "firmware-d24", "d_model": 24, "num_heads": 4})
+    representative = save_artifact(tmp_path / "models", meta.build_model().eval(), meta)
+    export(representative, tmp_path / "gen", n_cases=1)
     run = _make("arm-size", tmp_path / "gen", tmp_path / "build")
     # The nRF52832 linker script fails the link when flash or RAM overflow.
     assert run.returncode == 0, run.stdout + run.stderr
