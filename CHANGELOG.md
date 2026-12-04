@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Repository health:** upgrade React Router to patched 7.18.7 and remove obsolete v6 future flags while retaining `/ui` routes. Resolve the simulator's conflicting Gym requirements, point ONNX parity checks at the shared phone/watch inference assets, and install simulator/export extras in CI. Expand setup and verification navigation; exclude local environment secrets, SQLite sidecars and unrelated development outputs from Git/container contexts.
 - **Python CI:** explicitly verify a migrated profile exists before accessing it and narrow split-boundary values to timestamps before chronology comparisons, preserving the assertions without type-check suppressions.
 - **Alert self-care education:** source-linked food, activity, symptom, sleep, medication-safety and clinician-contact guidance on Overview and personal Alerts. Recorded readings, forecast-only risks, stale/unknown data and synthetic demonstrations are kept distinct. Includes conditional low-glucose first aid and emergency warning signs; no medication dosing or individualized treatment recommendations.
 - **Integrated healthcare workspace:** teal-and-white layout with DM Sans/Manrope typography, coverage-qualified overview metrics, selectable chart windows and forecast horizons. Dedicated personal Alerts, Daily journal, Devices and research-help pages reuse the authenticated backend workflows. Existing imports, account settings, synthetic-data isolation, animated charts and printable reports are preserved.
