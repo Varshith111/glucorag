@@ -63,6 +63,7 @@ android {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":inference"))
     // The Compose compiler plugin needs the Compose runtime on the classpath once sources exist.
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -79,8 +80,6 @@ dependencies {
     implementation(libs.play.services.wearable)
     // Google's code scanner: Play services shows the camera, so the app needs no camera permission.
     implementation(libs.play.services.code.scanner)
-    // Runs the forecast model (assets/model/model.onnx) on the phone.
-    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver3)

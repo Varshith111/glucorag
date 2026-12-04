@@ -1,0 +1,107 @@
+.chart-simple > .caption {
+  margin-top: 0.5rem;
+}
+
+.chart-range-help {
+  margin-top: 0.5rem;
+  font-size: var(--fs-caption);
+}
+
+.chart-range-help > summary {
+  width: fit-content;
+  min-height: 2.75rem;
+  align-content: center;
+  color: var(--action);
+  cursor: pointer;
+}
+
+.chart-range-help > summary:hover {
+  text-decoration: underline;
+}
+
+.chart-range-help > summary:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+
+.chart-range-help > p {
+  max-width: 70ch;
+  margin-top: 0.5rem;
+}
+
+.readout-wrap.readout-compact .readout {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.readout-wrap.readout-compact.readout-stack .readout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.readout-wrap.readout-compact .readout-now {
+  grid-column: auto;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.readout-wrap.readout-compact .readout-cell + .readout-cell {
+  padding-left: 1rem;
+  border-left: 1px solid var(--line);
+}
+
+.readout-wrap.readout-compact.readout-stack .readout-cell + .readout-cell {
+  padding-top: 1rem;
+  padding-left: 0;
+  border-top: 1px solid var(--line);
+  border-left: 0;
+}
+
+.readout-wrap.readout-compact .readout-sub {
+  flex-wrap: wrap;
+}
+
+@media (min-width: 600px) and (max-width: 1099.98px) {
+  .readout-wrap.readout-compact.readout-stack .readout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .readout-wrap.readout-compact.readout-stack .readout-cell + .readout-cell {
+    padding-top: 0;
+    padding-left: 1rem;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 599.98px) {
+  .readout-wrap.readout-compact .readout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .readout-wrap.readout-compact .readout-cell + .readout-cell {
+    padding-top: 1rem;
+    padding-left: 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+/* Only animate changed display values: polling the same reading must not replay motion.
+   Keep the actual value in the DOM throughout; never count through invented readings. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .readout-digits {
+    display: inline-block;
+    animation: reading-arrive 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@keyframes reading-arrive {
+  from {
+    opacity: 0.6;
+    transform: translateY(0.12em);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

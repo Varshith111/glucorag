@@ -11,7 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import org.glucorag.app.R
-import org.glucorag.app.forecast.LocalAlert
+import org.glucorag.inference.LocalAlert
 import org.glucorag.shared.GlucoseUnit
 import org.glucorag.shared.formatGlucose
 
@@ -63,7 +63,7 @@ class AlertNotifier(private val context: Context) {
         if (!Channels.canPost(context)) return
         val notification = NotificationCompat.Builder(context, Channels.ALERTS)
             .setSmallIcon(R.drawable.ic_stat_glucorag)
-            .setContentTitle(title)
+            .setContentTitle("Phone · $title")
             .setContentText(BODY)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

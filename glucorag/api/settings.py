@@ -51,6 +51,12 @@ class ApiSettings(BaseSettings):
     )
     session_days: int = Field(default=14, gt=0, le=90)
     import_max_days: int = Field(default=30, gt=0, description="CSV import keeps the last N days")
+    temporary_storage: bool = Field(
+        default=False, description="Deployment uses temporary storage that may be reset"
+    )
+    storage_notice: str | None = Field(
+        default=None, description="Deployment storage/hosting notice shown to signed-in people"
+    )
     public_url: str | None = Field(
         default=None,
         description="address phones use to reach this server (pairing QR), e.g. "

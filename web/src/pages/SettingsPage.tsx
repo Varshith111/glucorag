@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Download, LogOut, QrCode, Smartphone, Trash2, Unplug, Watch } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Download, LogOut, Trash2 } from 'lucide-react';
+import { useId, useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, errorMessage } from '../api/errors';
-import { DEVICES_KEY, ME_KEY, useMe, useMeStatus } from '../api/hooks';
-import type { Device, MeInfo, MeStatus, ProfileInput, Sensitivity, Unit } from '../api/types';
+import { ME_KEY, useMe } from '../api/hooks';
+import type { MeInfo, ProfileInput, Sensitivity, Unit } from '../api/types';
 import { useAccount, useApi, useAuth } from '../auth/context';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, FieldError, PasswordInput } from '../components/Field';
@@ -13,34 +13,30 @@ import { PageHeader } from '../components/PageHeader';
 import { ProfileForm, type ProfileValues } from '../components/ProfileForm';
 import { ErrorState, Skeleton } from '../components/States';
 import { ICON } from '../components/icon';
-import { PairingPanel } from '../components/PairingPanel';
-import { usePhonePairing } from '../components/usePhonePairing';
-import { describeDevice } from '../lib/devices';
+import { DevicesSection } from '../components/DevicesSection';
 import { saveBlob } from '../lib/download';
-import { quantileIndex, sortForecast } from '../lib/forecast';
-import { fmtInt } from '../lib/format';
-import { forgetSource } from '../lib/source';
-import { formatDateTime, formatWhen, tryParseApiTime } from '../lib/time';
+import { fmtInt, fmtQuantile } from '../lib/format';
+import { formatDateTime, tryParseApiTime } from '../lib/time';
 import { UNITS, formatGlucose } from '../lib/units';
 
 const SENSITIVITIES: { key: Sensitivity; label: string; q: [number, number]; text: string }[] = [
   {
     key: 'standard',
-    label: 'Standard',
+    label: 'Standard warnings',
     q: [0.25, 0.75],
-    text: 'Warns when the likely half of outcomes reaches a low or a high. The fewest warnings; some arrive later.',
+    text: 'Checks the narrower estimates. Fewer forecast warnings than the other options, but may miss a possible low or high they flag.',
   },
   {
     key: 'cautious',
-    label: 'Cautious',
+    label: 'More warnings',
     q: [0.1, 0.9],
-    text: 'Warns when 8 in 10 outcomes could reach a low or a high. Earlier warnings, and more of them.',
+    text: 'Checks broader estimates. May warn when Standard warnings does not, including warnings that turn out to be false alarms.',
   },
   {
     key: 'very_cautious',
-    label: 'Very cautious',
+    label: 'Most warnings',
     q: [0.02, 0.98],
-    text: 'Warns when almost any outcome, 96 in 100, could reach a low or a high. The earliest warnings, including many that will not happen.',
+    text: 'Checks the broadest estimates. Can produce additional warnings that turn out not to happen.',
   },
 ];
 
@@ -108,31 +104,15 @@ function ProfileSection({ me }: { me: MeInfo }) {
   );
 }
 
-/** Lowest lower edge and highest upper edge over the next hour of the latest forecast, per setting. */
-function bandEdges(status: MeStatus | undefined, q: [number, number]): [number, number] | null {
-  const p = status?.prediction;
-  if (!p) return null;
-  const f = sortForecast(p);
-  const lo = quantileIndex(f.quantiles, q[0]);
-  const hi = quantileIndex(f.quantiles, q[1]);
-  if (lo < 0 || hi < 0) return null;
-  const lows = f.values.map((row) => row[lo] ?? Number.NaN).filter(Number.isFinite);
-  const highs = f.values.map((row) => row[hi] ?? Number.NaN).filter(Number.isFinite);
-  if (!lows.length || !highs.length) return null;
-  return [Math.min(...lows), Math.max(...highs)];
-}
 
 function SensitivitySection({ me }: { me: MeInfo }) {
   const save = useSaveProfile(me);
-  const status = useMeStatus(true, me.readings.count > 0);
   const name = useId();
-  const current = me.profile?.sensitivity ?? 'standard';
-  const [choice, setChoice] = useState<Sensitivity>(current);
+  const current = me.profile?.sensitivity;
+  const [choice, setChoice] = useState<Sensitivity>(current ?? 'standard');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const t0 = tryParseApiTime(status.data?.prediction?.t0);
-  const now = tryParseApiTime(status.data?.now);
   const unit = me.unit;
   const lowLine = formatGlucose(me.model.hypo_mg_dl, unit);
   const highLine = formatGlucose(me.model.hyper_mg_dl, unit);
@@ -144,8 +124,7 @@ function SensitivitySection({ me }: { me: MeInfo }) {
     setSaved(null);
     try {
       await save({ sensitivity: choice });
-      await status.refetch();
-      setSaved('Saved. Today and new alerts use this setting.');
+      setSaved('Saved. New forecast warnings use this setting. Recorded-reading alerts are unchanged.');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -158,35 +137,58 @@ function SensitivitySection({ me }: { me: MeInfo }) {
       <div className="settings-head">
         <h2 id="sensitivity-heading">Alert sensitivity</h2>
         <p className="muted">
-          How likely a low (at or below {lowLine}) or a high (at or above {highLine} {unit}) must be before you are warned. A
-          more cautious setting warns earlier and more often.
+          Choose how broadly the model checks for a possible low or high in the next hour. Broader estimates can produce more warnings,
+          including false alarms; no option guarantees an earlier warning.
+        </p>
+        <p className="muted">
+          All options use the same limits: low at or below {lowLine} {unit}, high at or above {highLine} {unit}.
+          Alerts from recorded readings do not depend on this choice and can be saved before a forecast is ready.
+        </p>
+        <p className="muted">
+          Low glucose can cause shakiness, sweating or confusion; repeated highs warrant care-team review.
+          Symptoms alone cannot diagnose a low or high—check a current reading. <Link to="/notifications">Read glucose safety guidance</Link>.
+        </p>
+        <p className="muted">
+          This changes forecast warnings only—not your readings, treatment or personal medical targets. Follow your clinician’s care plan.
         </p>
       </div>
       <form className="form" onSubmit={(e) => void submit(e)}>
-        <fieldset className="radio-cards">
+        <fieldset className="radio-cards" disabled={busy}>
           <legend className="visually-hidden">Alert sensitivity</legend>
-          {SENSITIVITIES.map((s) => {
-            const edges = bandEdges(status.data, s.q);
-            return (
-              <label key={s.key} className="radio-card">
-                <input type="radio" name={name} value={s.key} checked={choice === s.key} onChange={() => setChoice(s.key)} />
-                <span className="radio-card-body">
-                  <span className="radio-card-title">
-                    {s.label}
-                    {current === s.key ? <span className="chip chip-clock">Current</span> : null}
-                  </span>
-                  <span className="radio-card-text">{s.text}</span>
-                  {edges ? (
-                    <span className="radio-card-preview num">
-                      Your forecast{t0 !== null ? ` from ${formatWhen(t0, now)}` : ''} with this setting: {formatGlucose(edges[0], unit)}{' '}
-                      to {formatGlucose(edges[1], unit)} {unit}
-                    </span>
-                  ) : null}
+          {SENSITIVITIES.map((s) => (
+            <label key={s.key} className="radio-card">
+              <input type="radio" name={name} value={s.key} checked={choice === s.key} onChange={() => { setChoice(s.key); setSaved(null); }} />
+              <span className="radio-card-body">
+                <span className="radio-card-title">
+                  {s.label}
+                  {current === s.key ? <span className="chip chip-clock">Current</span> : null}
                 </span>
-              </label>
-            );
-          })}
+                <span className="radio-card-text">{s.text}</span>
+              </span>
+            </label>
+          ))}
         </fieldset>
+        <details className="format-help">
+          <summary>How warnings and repeat alerts work</summary>
+          <p>
+            These options select model estimates, not validated probabilities. They do not change the forecast itself.
+            Forecast warnings check for a new crossing while the latest reading is still inside the relevant limit.
+          </p>
+          <ul>
+            {SENSITIVITIES.map((s) => <li key={s.key}>{s.label}: {fmtQuantile(s.q[0])} for lows and {fmtQuantile(s.q[1])} for highs.</li>)}
+          </ul>
+          <p>
+            The default high-forecast rule also requires the selected estimate to reach {formatGlucose(me.model.hyper_mg_dl + 10, unit)} {unit}
+            {' '}({formatGlucose(10, unit)} {unit} above the high limit) at some point in the next hour. The low-forecast rule has no extra margin.
+            Recorded high readings use {highLine} {unit}, without this forecast margin.
+          </p>
+          <p>
+            Repeated readings during the same low or high event do not each create an alert. After recovery, another same-level event
+            can be held back by the default 30-minute cooldown. Worsening to a severe low or high can create a separate higher-priority alert.
+            Recorded-reading and forecast warnings have separate repeat-alert rules.
+          </p>
+          <p>Warnings can be missed or turn out not to happen. Synthetic demo results show software behavior, not clinical accuracy.</p>
+        </details>
         {error ? (
           <p className="form-error" role="alert">
             {error}
@@ -293,7 +295,6 @@ function DataSection({ me }: { me: MeInfo }) {
     setError(null);
     try {
       await api.deleteReadings();
-      forgetSource();
       await queryClient.invalidateQueries({ queryKey: [ME_KEY] });
       setConfirm(false);
       navigate('/setup/data');
@@ -354,116 +355,6 @@ function DataSection({ me }: { me: MeInfo }) {
   );
 }
 
-/** Phones signed in with a device token; links here use `/settings#devices`. */
-function DevicesSection() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const canPair = useAccount().role === 'person';
-  const pair = usePhonePairing();
-  const devices = pair.devices;
-  const { hash, pathname } = useLocation();
-  const ref = useRef<HTMLElement>(null);
-  const [target, setTarget] = useState<Device | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Relative times are as of the fetch; the list refetches when the window regains focus.
-  const now = devices.dataUpdatedAt;
-
-  useEffect(() => {
-    if (hash === '#devices' && !devices.isPending) ref.current?.scrollIntoView({ block: 'start' });
-  }, [hash, devices.isPending]);
-
-  async function disconnect(device: Device) {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.revokeDevice(device.id);
-      await queryClient.invalidateQueries({ queryKey: DEVICES_KEY });
-      setTarget(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section ref={ref} id="devices" className="sheet-section settings-section" aria-labelledby="devices-heading">
-      <div className="settings-head">
-        <h2 id="devices-heading">Connected devices</h2>
-        {devices.data?.length === 0 ? (
-          <p className="muted">No phone connected. Install the GlucoRAG phone app to stream readings from Juggluco or xDrip+.</p>
-        ) : null}
-      </div>
-      <div className="device-body">
-        {devices.isPending ? <Skeleton label="Loading connected devices" rows={2} /> : null}
-        {devices.isError ? (
-          <ErrorState error={devices.error} title="Connected devices could not be loaded." onRetry={() => void devices.refetch()} />
-        ) : null}
-        {devices.data?.length ? (
-          <ul className="device-list">
-            {devices.data.map((d) => (
-              <li key={d.id} className="device-row">
-                <div className="device-text">
-                  <p className="device-name">{d.device}</p>
-                  <p className="device-meta num">{describeDevice(d, now)}</p>
-                </div>
-                <button
-                  type="button"
-                  className="button button-danger-quiet"
-                  aria-label={`Disconnect ${d.device}`}
-                  onClick={() => {
-                    setError(null);
-                    setTarget(d);
-                  }}
-                >
-                  <Unplug {...ICON} />
-                  Disconnect
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <Saved text={pair.connected} />
-        {canPair && pair.open ? <PairingPanel pairing={pair} /> : null}
-        {canPair && !pair.open ? (
-          <div className="device-actions">
-            <button type="button" className="button button-primary" disabled={!devices.data} onClick={pair.start}>
-              <QrCode {...ICON} />
-              Connect a phone
-            </button>
-            <Link className="button" to="/help/phone" state={{ from: `${pathname}#devices` }}>
-              <Smartphone {...ICON} />
-              Get the phone app
-            </Link>
-            <Link className="button button-quiet" to="/help/watch" state={{ from: `${pathname}#devices` }}>
-              <Watch {...ICON} />
-              Install the watch app
-            </Link>
-          </div>
-        ) : null}
-      </div>
-      <ConfirmDialog
-        open={target !== null}
-        title={`Disconnect ${target?.device ?? ''}?`}
-        confirmLabel="Disconnect"
-        busyLabel="Disconnecting"
-        busy={busy}
-        onConfirm={() => {
-          if (target) void disconnect(target);
-        }}
-        onClose={() => setTarget(null)}
-      >
-        <p>It stops uploading readings until you sign in on it again.</p>
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </ConfirmDialog>
-    </section>
-  );
-}
 
 function PasswordForm() {
   const api = useApi();
@@ -648,8 +539,22 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
-      <div className="sheet">
+      <PageHeader title="Settings">
+        <p className="page-lede">Make the display yours, manage your connections and stay in control of your data.</p>
+        <nav className="settings-jumps" aria-label="Settings sections">
+          {person && me.data?.profile ? (
+            <>
+              <a href="#profile-heading">Profile</a>
+              <a href="#units-heading">Display</a>
+              <a href="#sensitivity-heading">Alerts</a>
+            </>
+          ) : null}
+          {me.data || !person ? <a href="#devices">Devices</a> : null}
+          {sections ? <a href="#data-heading">Your data</a> : null}
+          {!person || me.data ? <a href="#account-heading">Account</a> : null}
+        </nav>
+      </PageHeader>
+      <div className="sheet settings-sheet">
         {person && me.isPending ? (
           <section className="sheet-section">
             <Skeleton label="Loading your settings" rows={6} />

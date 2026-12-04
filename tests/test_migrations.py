@@ -1,6 +1,7 @@
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+from glucorag.core.schemas import PatientProfile
 from glucorag.core.storage import SCHEMA, Storage
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
@@ -25,6 +26,11 @@ def test_v0_database_upgrades(tmp_path):
     conn.execute(
         "INSERT INTO sessions VALUES ('tok', 1, ?, ?)", (NOW.isoformat(), LATER.isoformat())
     )
+    profile = PatientProfile(patient_id="p-a", age=34, gender="F", bmi=22.5, diabetes_type="T1D")
+    conn.execute("INSERT INTO profiles VALUES (?,?,?,?,?)",
+                 ("p-a", profile.model_dump_json(), None, None, NOW.isoformat()))
+    conn.execute("INSERT INTO readings VALUES (?,?,?,?,?,?)",
+                 ("p-a", "2026-10-07T12:00:00.000000", 100, 100, "ok", NOW.isoformat()))
     conn.commit()
     conn.close()
 
@@ -33,7 +39,7 @@ def test_v0_database_upgrades(tmp_path):
     Storage(path).close()  # reopening an upgraded file is a no-op
 
     conn = sqlite3.connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == Storage.SCHEMA_VERSION == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == Storage.SCHEMA_VERSION
     assert {"device", "last_used_at"} <= _columns(conn)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "pairing_codes" in tables
@@ -43,13 +49,23 @@ def test_v0_database_upgrades(tmp_path):
     storage = Storage(path)
     user = storage.session_user("tok", NOW)
     assert user is not None and user.email == "a@example.com"
+    [reading] = storage.readings("p-a")
+    assert reading.glucose_mg_dl == 100 and reading.source == "unknown"
+    assert reading.batch_id is None
+    stored_profile = storage.profile("p-a")
+    assert stored_profile is not None
+    assert stored_profile.profile == profile
+    assert storage.profile_unit("p-a") == "mg/dL"
+    event = storage.add_event("p-a", "meal", NOW, "Lunch", None)
+    assert storage.events("p-a")[0]["id"] == event["id"]
+    assert storage.events("p-a")[0]["note"] == "Lunch"
     storage.close()
 
 
 def test_fresh_database_is_current(tmp_path):
     for target in (tmp_path / "fresh.db", ":memory:"):
         storage = Storage(target)
-        assert storage._rows("PRAGMA user_version")[0][0] == 2
+        assert storage._rows("PRAGMA user_version")[0][0] == Storage.SCHEMA_VERSION
         storage.close()
 
 

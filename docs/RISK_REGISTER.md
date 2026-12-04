@@ -16,7 +16,7 @@ Residual ratings assume the listed controls are in place.
 | R4 | Wrong or corrupted model loaded | Manual file edits, partial copy | Arbitrary output | 5 | 2 | Immutable versioned artifacts, SHA-256 weight check on load, model version pinned on every stored prediction | S5 P1 |
 | R5 | Out-of-population use | Model applied to cohorts/sensors it was not trained on (e.g. 5-min sensors with 15-min model) | Degraded accuracy | 4 | 4 | Artifact pins dataset + sampling interval; model card states scope; engine requires matching interval | S4 P3 |
 | R6 | Invalid sensor values | Spikes, non-numeric, out-of-range | Spurious alerts | 3 | 3 | Ingest validation; clipping to 40–400 mg/dL sensor range; non-finite rejected | S3 P2 |
-| R7 | Alert fatigue | Repeated identical alerts; alerts for marginal highs; alerts about a high or low the person already sees | Alerts ignored | 3 | 4 | De-duplication with cooldown; quantile choice is a configuration knob; no hyper alert while the latest reading is already ≥ 180 or hypo alert while already ≤ 70 (the status says "High now"/"Low now"); a hyper alert needs the selected upper quantile ≥ 190 mg/dL (10 above the threshold) at some horizon; hypo keeps no margin; same rule on the phone; alerts per day on the staff Model page | S3 P2 |
+| R7 | Alert fatigue or missing recorded events | Repeated warnings or suppressing alerts merely because a reading is already low/high | Alerts ignored or absent from history | 3 | 4 | Server records reading-threshold onsets separately from forecast warnings, including warm-up/gaps; continuous episodes are deduplicated, reentry uses a cooldown, and level-2 escalation has separate tracking. Forecasts retain the high margin and same-direction current-reading suppression. Stored events distinguish reading origin, value and timestamp from forecast estimates. Sensitivity changes forecast estimates, not reading thresholds; phone on-device forecast behavior is unchanged | S3 P2 |
 | R8 | Data exposure | Unauthenticated access, one person seeing another's data, stolen session, logs with PHI | Privacy breach | 4 | 3 | Every route except `/healthz` authenticated (API key, or account session); people reach only `/me` (their own patient id, never client-supplied); staff routes need a clinician account created server-side; scrypt password hashes; session tokens stored only as SHA-256; HttpOnly `SameSite=Strict` cookie, plus same-origin `Origin` check on cookie writes; login throttling; strict CSP; export and full deletion available to every person; local inference only; data/ and models/ excluded from VCS | S4 P2 |
 | R9 | Overfitting / optimistic evaluation | Leakage across splits | Overstated accuracy | 3 | 3 | Chronological per-series splits; normalizers fit on train only; val/test scored only on real (non-imputed) targets; cross-individual CV | S3 P1 |
 | R10 | Forecast used to make treatment decisions | A person doses insulin or carbohydrate from the forecast | Hypo/hyperglycaemia | 5 | 3 | Research notice on every screen; acknowledgement required at sign-up; the forecast is shown as a band, not a single number; alert sensitivity explained in plain words; no dosing features | S5 P2 |
@@ -31,3 +31,27 @@ Residual ratings assume the listed controls are in place.
 | R19 | Someone else's phone joins the account | A pairing code or QR seen over the shoulder, in a screenshot or a photo; guessing codes | Someone reads or adds glucose data | 3 | 2 | Codes are made only from a signed-in browser session of a personal account (not with a device token); 40 random bits, single use, valid 10 min, a new code cancels the previous one; stored only as SHA-256; failed redemptions throttled per client address; a paired phone appears under Connected devices and can be disconnected | S3 P1 |
 | R20 | Simulated readings taken for real ones | The phone's "Try with simulated readings" demo left on; its readings upload to the account and drive forecasts and alerts like a sensor's | False alarm, or false reassurance if someone reads the made-up trace as their glucose | 4 | 2 | Off by default; Today shows "Simulated readings, not from a sensor" with **Stop** while it runs; the source reads "Simulated" in Settings and on the Source screen; a Settings toggle; stops on sign-out, sign-in and pairing; documented in `android/README.md` | S4 P1 |
 | R21 | Forecast accuracy drifts after release | New sensors, a different population, behaviour changes, a different sampling interval | Missed or false alerts | 4 | 3 | Every stored forecast is matched to the reading that arrives at its 30- and 60-min target (± half the sampling interval); `GET /model/accuracy` gives rolling 7- and 30-day RMSE/MAE and 50 %/80 % band coverage per model version and patient, with a daily series; the staff Model page warns when the served version's 7-day RMSE exceeds its test RMSE by more than 25 % (from 20 matched forecasts); each person's Today shows how close their 30-min forecast came over the last 7 days | S4 P2 |
+
+## Educational self-care content
+
+Overview and personal Alerts include general education sourced from CDC low-glucose treatment,
+CDC glucose management/ketoacidosis guidance and NIDDK healthy-living guidance. This is not a
+clinically validated decision-support feature or a clinician-reviewed treatment plan.
+
+Risk: users may interpret contextual education as a personalized instruction, act on synthetic or
+predicted values, delay emergency care, or change medication. Controls: explicit distinction
+between recorded readings and forecasts; confirmation using a meter/CGM and the user's care plan;
+synthetic-only educational framing; no current interpretation for unknown source, invalid/future
+timestamps, server-stale readings or wall-clock age over 15 minutes; periodic local age updates
+even while polling is paused. Historical alert rows never select the current guidance state.
+
+Food first-aid instructions are conditional on a confirmed low, being awake and able to swallow;
+children need their own plan. Emergency warning signs and unsafe-swallowing precautions are
+visible without opening detail sections. Activity content does not recommend exercising away a
+high or exercising with lows/ketones. No insulin or other medication dose changes are provided.
+Sleep is not presented as acute treatment. Contact/report links do not claim a clinician has been
+notified. Sources and lack of product-specific clinical review are disclosed in the UI.
+
+Residual clinical risk remains unassessed; clinical review, usability evaluation and an appropriate
+regulatory process are prerequisites to clinical use. The app cannot verify reported readings,
+symptoms, active insulin, pregnancy, pediatric needs, comorbidities or an individual's care plan.

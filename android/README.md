@@ -7,21 +7,35 @@ app's own alarms stay the safety net; GlucoRAG's alerts only add a forecast.
   next hour **on the phone** (the same model and rules as the server), posts alerts, and sends the
   watch a snapshot. A GlucoRAG server is optional: connected, the phone also uploads its readings
   and shares About you with the account.
-- **Watch app** (`wear/`, Wear OS 3+; tested on Wear OS 6, which the Galaxy Watch4 Classic runs):
-  two complications for your watch face ("Glucose now", "Next hour"), a tile, and an app. It never
-  talks to the server; it shows what the phone sends.
-- **Shared rules** (`shared/`): units, zones, trend, status wording, snapshot format, CGM broadcast
-  parsing, reading thinning, and which server addresses may use plain HTTP.
+- **Watch app** (`wear/`, Wear OS 3+): an app, a tile, and two complications ("Glucose now",
+  "Next hour"). It can forecast **on the watch using explicitly simulated readings**, without a
+  connected phone, or explicitly ask a paired phone to compute that simulation. The separate
+  **Phone-fed** source retains the existing companion display of the phone's personal snapshot.
+  The watch never talks to a GlucoRAG server.
+- **Shared rules** (`shared/`): units, zones, trend, status wording, snapshot and compute-message
+  formats, data-only forecast profile, CGM broadcast parsing, reading thinning, and allowed HTTP addresses.
+- **Shared inference** (`inference/`): preprocessing, ONNX model and metadata, forecast cycle,
+  risk thresholds and alert cooldown. Both APKs package the same library assets.
 
-Design: `../docs/superpowers/specs/2026-10-06-glucorag-wear-design.md`.
+**No direct watch CGM integration is provided.** Built-in watch health sensors cannot measure
+glucose. Standalone acceptance is simulation, not evidence of sensor connectivity or clinical accuracy.
+A phone may still be required for watch provisioning and app installation.
+
+Design: `../docs/superpowers/specs/2026-11-28-standalone-watch-and-website-design.md`
+and the original `../docs/superpowers/specs/2026-10-06-glucorag-wear-design.md`.
 
 ```mermaid
 flowchart LR
   J[Juggluco / xDrip+] -->|broadcast| P[Phone app: model + alert rule]
   P -.->|optional: readings, every ~5 min| S[GlucoRAG server]
   S -.->|About you from the website| P
-  P -->|snapshot| W[Watch]
-  P -->|alert notification| W
+  P -->|personal snapshot: Phone-fed source only| W[Watch]
+  P -->|independent personal alert mirroring| W
+  D[Watch-only simulation history] --> W
+  W -->|Watch mode: shared ONNX model| L[Local forecast]
+  W <-->|Phone mode: isolated request / reply| C[Phone compute service]
+  L --> N[Watch-owned simulation notifications]
+  C -->|result returned to watch; no phone alert| N
 ```
 
 ## Build
@@ -32,36 +46,37 @@ Gradle 9.5.1.
 ```sh
 cd android
 export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-17.jdk/Contents/Home   # any JDK 17
-./gradlew :shared:testDebugUnitTest :phone:testDebugUnitTest :wear:testDebugUnitTest \
+./gradlew :shared:testDebugUnitTest :inference:testDebugUnitTest \
+  :phone:testDebugUnitTest :wear:testDebugUnitTest \
   :phone:lintDebug :wear:lintDebug :phone:assembleRelease :wear:assembleRelease
-# APKs: phone/build/outputs/apk/release/phone-release.apk (≈ 55 MB, ONNX Runtime included),
-#       wear/build/outputs/apk/release/wear-release.apk (≈ 33 MB)
+# APKs: phone/build/outputs/apk/release/phone-release.apk
+#       wear/build/outputs/apk/release/wear-release.apk
 ```
 
-The phone APK carries ONNX Runtime for ARM phones only (`arm64-v8a`, `armeabi-v7a`; the
-emulator on Apple-silicon Macs is ARM too). The unit tests run the same model on the JVM with
-ONNX Runtime's desktop build.
+Both APKs carry ONNX Runtime for ARM devices (`arm64-v8a`, `armeabi-v7a`); use ARM emulator
+images on Apple-silicon Macs. The inference unit tests run the same model on the JVM with ONNX
+Runtime's desktop build. Emulator checks do not establish Watch4 Classic battery life or latency.
 
-### The model on the phone
+### The shared model
 
-`phone/src/main/assets/model/` holds the forecast model exported from a server artifact, and
-`phone/src/test/resources/parity.json` the fixtures that prove the phone computes what the server
-does. Regenerate both after promoting a new model (from the repository root):
+`inference/src/main/assets/model/` holds the forecast model exported from a server artifact, and
+`inference/src/test/resources/parity.json` the fixtures for server/device parity.
+Regenerate both after promoting a new model (from the repository root):
 
 ```sh
 uv pip install -e '.[export]'      # onnx, onnxruntime
-glucorag-export-onnx --model models/shanghai-v1 --out android/phone/src/main/assets/model/ \
-  --parity android/phone/src/test/resources/parity.json
+glucorag-export-onnx --model models/shanghai-v1 --out android/inference/src/main/assets/model/ \
+  --parity android/inference/src/test/resources/parity.json
 pytest -q tests/test_export*.py    # ONNX = PyTorch within 0.001 mg/dL
 ```
 
 `model.onnx` is the whole EPS-TFT (static covariate encoder included): inputs `static` (1, 4),
 `x_enc` (1, 8, 2) and `x_dec` (1, 4, 1), output (1, 4, 7) normalized quantiles. `meta.json` pins
 the window geometry, quantiles, glucose normalization, the static encoding and the gap limit. The
-phone's `ForecastEngine` ports the server's input building exactly (nearest-slot grid with its tie
-rules, causal linear extrapolation of gaps up to 60 min, local wall-clock time of day), and
-`ForecastEngineParityTest` checks it against the fixtures within 0.5 mg/dL (it agrees within
-0.001).
+shared `ForecastEngine` ports the server's input building (nearest-slot grid with its tie rules,
+causal linear extrapolation of gaps up to 60 min, local wall-clock time of day).
+`ForecastEngineParityTest` checks outputs against the fixtures within 0.5 mg/dL. Each app process
+reuses one native model session rather than loading it for every reading.
 
 Both apps are `org.glucorag.app` and are signed with the same key (`keystore/glucorag-dev.jks`,
 development only). The watch and phone apps only talk to each other when the package name and the
@@ -188,6 +203,58 @@ minutes, and only from a reading at most 15 minutes old. Notifications read "Low
    the short forms; large or edge slots take the sentence. Swipe to the tiles to add the GlucoRAG
    tile.
 
+### Standalone simulation setup
+
+1. Open the watch app and tap **I understand** after reading the research notice.
+2. Open **Watch settings**. Enter **Age (years)** (1–120) and **BMI (kg/m²)** (8–80); set
+   **Model sex: Female/Male**, **Diabetes: Type 1/Type 2**, **Units: mg/dL/mmol/L**, and
+   **Alerts: standard/cautious/very cautious**. Tap **Save profile**.
+3. Tap **Start simulation**, then **Back to forecast**. The app and tile say
+   **SIMULATION · not a sensor**; compact complications use **SIM**. No phone, account or
+   glucose sensor is required for this calculation.
+4. **Allow notifications** requests Android's notification permission where required.
+   **Notification settings** opens the system controls. A refusal leaves forecasts working and
+   shows **Watch notifications blocked. Forecasts still work.**
+5. **Stop simulation** cancels sampling, clears simulation notifications and removes the forecast.
+   Retained readings stay labelled simulation; starting again creates a new deterministic seed.
+   **Use phone-fed source** stops simulation and displays the separately retained companion snapshot.
+
+The seed covers three hours (37 readings, one every five minutes). Subsequent readings are deterministic
+synthetic values, not measurements; at most 49 readings are retained in the watch runtime record.
+Foreground refresh and WorkManager catch up missed samples, bounded to this history. Background
+five-minute work is best effort: Wear OS power management can delay it; a 15-minute periodic worker
+provides recovery. Profile, units, history, selected processor, pending handoff and alert memory survive
+ordinary app/process restarts. Force-stopping the app prevents background work until it is opened again.
+
+### Explicit Watch / Phone computation
+
+With simulation running, **Compute on Phone** asks one connected Data Layer node for a forecast.
+Until a valid reply arrives the watch remains active and says
+**Waiting for phone; Watch still computes**. Only a matching successful result commits Phone mode.
+**Computing on: phone** in settings / **Computed on phone** on the home screen confirms that mode.
+Requests carry profile, unit, timezone, ordered synthetic history, model identity, alert memory,
+session, generation and input revision. Replies must match the current request and connected node;
+unknown versions, malformed results, expired requests and obsolete results are rejected.
+
+Once Phone is active, loss of the phone does **not** silently enable local inference. The next
+failed/timed-out calculation shows **Phone unavailable. Switch to Watch**. Tap **Compute on Watch**
+to explicitly resume local computation and invalidate outstanding phone results. Repeating a mode
+selection does not reset a pending handoff. Profile changes invalidate the old forecast and request
+while retaining the selected processor and alert cooldown.
+
+**The watch is the sole simulation-notification owner in both compute modes.** The phone compute
+service only returns a result: it does not write to personal readings, the server upload queue or
+the phone notification pipeline. Simulation notifications are local-only, carry a **Simulation**
+prefix, use the existing per-type 30-minute cooldown and expire with the 15-minute input freshness
+window. Persisted alert memory crosses handoffs to prevent re-alerting an existing event.
+
+Switching computation does not switch a CGM Bluetooth connection. **Phone-fed (phone-dependent)**
+uses the phone's own profile, data and independent alarms; the Watch/Phone compute buttons apply only
+to the watch simulation. Companion snapshots can arrive while simulation runs but cannot replace its
+app/tile/complication result. Independent phone/CGM alarms may still appear through system mirroring;
+they are not simulation alerts. The older **phone** simulation feature is separate and retains its
+documented behavior, including server uploads when enabled on a connected phone.
+
 ## What you see
 
 | Situation | Watch / phone says |
@@ -198,13 +265,34 @@ minutes, and only from a reading at most 15 minutes old. Notifications read "Low
 | Fewer than 2 hours of readings | "Collecting readings" |
 | A gap of over an hour in the last 2 hours | "No current forecast" |
 | No reading for 15 min | "No recent reading", value greyed |
-| No details entered yet | Watch: "Open GlucoRAG on your phone"; phone: "Enter your details to see your forecast" |
+| No details entered yet | Simulation: "Set up profile on this watch"; Phone-fed: "Open GlucoRAG on your phone"; phone: "Enter your details to see your forecast" |
 
 ## Testing without a phone–watch pair
 
-Pairing emulators needs a Google Play phone image, a Google sign-in, the Pixel Watch app and
-Android Studio's pairing assistant. Debug builds of the watch app accept a snapshot over adb
-instead, through the same code path as the phone's:
+A watch-only ARM emulator can exercise the real simulation and bundled ONNX inference using the
+setup steps above. Suggested runtime checks (not claims that they have been performed):
+
+1. Disconnect the phone, complete watch setup, start simulation and inspect the app, tile and both
+   complications for simulation labels, reading age and forecast bands.
+2. Close/reopen the app (or force-stop and launch it); confirm profile, history and mode are retained.
+   Leave it closed beyond a sampling interval and reopen to check bounded catch-up.
+3. Stop simulation; check the stopped state and cleared forecast, then wait 15 minutes to inspect the
+   old-reading treatment. To exercise **No recent reading** while still running, prevent background
+   work for over 15 minutes and inspect a tile before reopening the app (opening catches up readings).
+4. With no phone, tap **Compute on Phone**: Watch must continue computing and report the missing phone.
+   Tap **Compute on Watch** before a delayed reply: the reply must not change the result.
+5. With a paired matching phone build, repeat the handoff and confirm Phone commits only after a
+   reply. Disconnect it and wait for a new sample/request; check unavailable state, then explicitly
+   switch back. Change profile/units during a pending request and restart during handoff.
+6. Deny notifications, then grant them in system settings. Confirm inference remains usable and
+   simulation alerts appear only on the watch, without duplicate delivery after handoff/restart.
+7. Inject a companion snapshot while simulation runs: it must remain hidden until **Use phone-fed
+   source** is selected. Unit tests also cover generation/revision rejection and malformed messages.
+
+Pairing emulators needs a compatible Google Play phone image and Android Studio's Wear OS pairing
+workflow. Without a pair, a protocol/coordinator harness can exercise state transitions, but it does
+not prove actual Data Layer transport. Debug builds also accept a **companion** snapshot over adb
+through the same path as the phone; select **Use phone-fed source** to display it:
 
 ```sh
 adb -s <watch> shell am broadcast -a org.glucorag.wear.DEBUG_SNAPSHOT -p org.glucorag.app \
@@ -234,6 +322,6 @@ adb shell am broadcast -n org.glucorag.app/.source.GlucoseReceiver -a com.evenin
   Wear OS Data Layer routes the snapshot through Google Cloud (end-to-end encrypted).
 - **Any app on the phone can send a fake reading** to GlucoRAG's receiver: Android doesn't tell the
   receiver who sent a broadcast. Values outside 20–600 mg/dL or in the future are dropped.
-- **The model is part of the app.** A newly trained model reaches the phone only with a new app
-  build (export it as above); the server's model version can differ from the phone's meanwhile.
+- **The model is part of both apps.** A newly trained model reaches either device only with a new app
+  build (export it as above). Install matching builds for compute handoff; the server model can differ.
 - The development signing key is in the repository: build release APKs with your own key.

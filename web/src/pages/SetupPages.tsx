@@ -40,9 +40,13 @@ export function SetupProfilePage() {
 
   return (
     <AuthFrame wide aside={<SignOutLink />}>
+      <ol className="setup-progress" aria-label="Setup progress">
+        <li aria-current="step"><span>1</span> About you</li>
+        <li><span>2</span> Your readings</li>
+      </ol>
       <h1>About you</h1>
       <p className="auth-lede">
-        Step 1 of 2. The forecast reads these four facts together with your readings. They stay in your account.
+        The forecast reads these four facts together with your readings. They stay in your account.
       </p>
       <ProfileForm
         initial={null}
@@ -61,8 +65,12 @@ export function SetupProfilePage() {
 export function SetupDataPage() {
   return (
     <AuthFrame wide aside={<SignOutLink />}>
+      <ol className="setup-progress" aria-label="Setup progress">
+        <li><span>1</span> Profile saved</li>
+        <li aria-current="step"><span>2</span> Your readings</li>
+      </ol>
       <h1>Add your data</h1>
-      <p className="auth-lede">Step 2 of 2. Get your first readings in. You can add the other ways later.</p>
+      <p className="auth-lede">Choose where your first readings come from. You can use another method later.</p>
       <AddDataChoices />
       <p className="setup-skip">
         <Link to="/">Skip for now</Link>

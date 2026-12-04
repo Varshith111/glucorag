@@ -1,31 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import type { MeAccuracy } from '../api/types';
-import { accuracyLine, accuracyWarningText, atHorizon, fmtCoverage, sparkPath } from './accuracy';
+import { accuracyEvidence, accuracyLine, accuracyWarningText, atHorizon, fmtCoverage, sparkPath } from './accuracy';
 
 function mine(over: Partial<MeAccuracy> = {}): MeAccuracy {
   return { days: 7, horizon_min: 30, count: 143, min_count: 20, median_abs_error_mg_dl: 11.2, ...over };
 }
 
 describe('the accuracy line on Today', () => {
-  it('rounds to the reader’s unit', () => {
-    expect(accuracyLine(mine(), 'mg/dL')).toBe('Over the last 7 days, your 30-minute forecast was usually within 11 mg/dL.');
-    expect(accuracyLine(mine(), 'mmol/L')).toBe('Over the last 7 days, your 30-minute forecast was usually within 0.6 mmol/L.');
+  it('reports actual matching count, horizon, dates and converted median error', () => {
+    const evidence = mine({
+      evaluation_start: '2026-01-01T00:00:00Z',
+      evaluation_end: '2026-01-02T00:00:00Z',
+      evaluated_days: 1,
+    });
+    expect(accuracyLine(evidence, 'mg/dL')).toContain('143 matched 30-minute forecasts');
+    expect(accuracyLine(evidence, 'mg/dL')).toContain('11.2 mg/dL');
+    expect(accuracyLine(evidence, 'mmol/L')).toContain('0.62 mmol/L');
+    expect(accuracyLine(evidence, 'mg/dL')).not.toContain('last 7 days');
   });
 
-  it('follows the window and horizon the service reports', () => {
-    expect(accuracyLine(mine({ days: 14, horizon_min: 60, median_abs_error_mg_dl: 20.6 }), 'mg/dL')).toBe(
-      'Over the last 14 days, your 60-minute forecast was usually within 21 mg/dL.',
-    );
+  it('does not turn a small error into a larger claimed bound', () => {
+    expect(accuracyLine(mine({ median_abs_error_mg_dl: 0.4 }), 'mg/dL')).toContain('0.4 mg/dL');
+    expect(accuracyLine(mine({ median_abs_error_mg_dl: 0 }), 'mg/dL')).toContain('0.0 mg/dL');
   });
 
-  it('never says "within 0"', () => {
-    expect(accuracyLine(mine({ median_abs_error_mg_dl: 0.4 }), 'mg/dL')).toMatch(/within 1 mg\/dL\.$/);
-    expect(accuracyLine(mine({ median_abs_error_mg_dl: 0.4 }), 'mmol/L')).toMatch(/within 0\.1 mmol\/L\.$/);
+  it('marks synthetic evidence and distinguishes requested from matched dates', () => {
+    const text = accuracyLine(mine({ workspace: 'demo' }), 'mg/dL');
+    expect(text).toContain('Synthetic');
+    expect(text).toContain('requested 7-day window');
+    expect(text).toContain('matched dates unavailable');
   });
 
-  it('is hidden until enough forecasts were checked', () => {
-    expect(accuracyLine(mine({ count: 12, median_abs_error_mg_dl: null }), 'mg/dL')).toBeNull();
+  it('preserves matched evidence when there are too few forecasts for an error metric', () => {
+    const evidence = mine({
+      count: 3,
+      median_abs_error_mg_dl: null,
+      workspace: 'demo',
+      evaluation_start: '2026-01-01T00:00:00Z',
+      evaluation_end: '2026-01-02T00:00:00Z',
+    });
+    expect(accuracyEvidence(evidence)).toContain('Synthetic-data evaluation: 3 matched 30-minute forecasts');
+    expect(accuracyEvidence(evidence)).toContain('matched readings from');
+    expect(accuracyEvidence(evidence)).not.toContain('requested 7-day window');
+    expect(accuracyLine(evidence, 'mg/dL')).toBeNull();
+  });
+
+  it('withholds error metrics for insufficient or invalid evidence', () => {
     expect(accuracyLine(mine({ count: 12 }), 'mg/dL')).toBeNull();
+    expect(accuracyLine(mine({ median_abs_error_mg_dl: null }), 'mg/dL')).toBeNull();
+    expect(accuracyLine(mine({ median_abs_error_mg_dl: NaN }), 'mg/dL')).toBeNull();
+    expect(accuracyLine(mine({ median_abs_error_mg_dl: -1 }), 'mg/dL')).toBeNull();
   });
 });
 

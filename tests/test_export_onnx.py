@@ -1,4 +1,4 @@
-"""ONNX export for the phone: the graph and metadata reproduce ForecastEngine.predict."""
+"""ONNX export for phone and watch: the graph and metadata reproduce ForecastEngine.predict."""
 
 import hashlib
 import json
@@ -17,9 +17,9 @@ ort = pytest.importorskip("onnxruntime")
 
 ROOT = Path(__file__).resolve().parents[1]
 SHANGHAI = ROOT / "models" / "shanghai-v1"
-PHONE = ROOT / "android" / "phone" / "src"
-PARITY = PHONE / "test" / "resources" / "parity.json"
-ASSETS = PHONE / "main" / "assets" / "model"
+INFERENCE = ROOT / "android" / "inference" / "src"
+PARITY = INFERENCE / "test" / "resources" / "parity.json"
+ASSETS = INFERENCE / "main" / "assets" / "model"
 TOLERANCE_MG_DL = 1e-3
 
 
@@ -126,7 +126,7 @@ def test_cli_writes_model_meta_and_parity(tiny, tmp_path):
 
 @pytest.mark.skipif(not SHANGHAI.is_dir(), reason="shanghai-v1 artifact not present")
 def test_committed_parity_fixtures_match_the_current_engine():
-    """The phone's parity test reads these; they must come from the shipped model."""
+    """Both apps' parity tests read these fixtures from the shared inference module."""
     committed = json.loads(PARITY.read_text())
     fresh = parity_fixtures(SHANGHAI)
     assert committed["model_version"] == fresh["model_version"]
@@ -136,7 +136,7 @@ def test_committed_parity_fixtures_match_the_current_engine():
             assert np.abs(np.array(old["values"]) - np.array(new["values"])).max() < 1e-9
 
 
-def test_shipped_phone_model_reproduces_the_parity_fixtures():
+def test_shipped_shared_model_reproduces_the_parity_fixtures():
     """The committed assets give the committed engine outputs from the engine's own inputs."""
     meta = json.loads((ASSETS / "meta.json").read_text())
     session = ort.InferenceSession(str(ASSETS / "model.onnx"))

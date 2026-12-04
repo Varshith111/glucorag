@@ -1,0 +1,340 @@
+.today-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+
+.today-source p {
+  color: var(--ink-2);
+  font-size: var(--fs-row);
+}
+
+.insight-explanation {
+  display: grid;
+  gap: 1rem;
+  max-width: 75ch;
+  margin-top: 1.25rem;
+}
+
+.insight-method,
+.report-context > .caption,
+.report-evaluation > p,
+.report-events > p {
+  margin-top: 1rem;
+}
+
+.history-stats .stats {
+  margin-top: 1.5rem;
+}
+
+.history-stats .stat-value {
+  font-size: clamp(1.25rem, 2vw, 2rem);
+  overflow-wrap: anywhere;
+}
+
+.history-report-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.mentor-report:not(.report-expanded) .report-details {
+  display: none;
+}
+
+.history-stats .history-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.history-event-details,
+.history-stat-details,
+.history-range-heading {
+  margin-top: 1.5rem;
+}
+
+.report-watermark {
+  margin-bottom: 1rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.report-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 2rem;
+  margin: 1.5rem 0 0;
+}
+
+.report-facts dt {
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.report-facts dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.insight-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 1rem;
+}
+
+.insight-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-row);
+}
+
+.insight-table caption {
+  padding-bottom: 1rem;
+  text-align: left;
+  color: var(--ink-2);
+}
+
+.insight-table th,
+.insight-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.insight-table thead {
+  background: var(--wash);
+}
+
+.insight-table th {
+  font-weight: 600;
+}
+
+.insight-limitations {
+  display: grid;
+  gap: 0.625rem;
+  margin: 1rem 0 0;
+  padding-left: 1.25rem;
+  max-width: 75ch;
+}
+
+.report-event-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+
+.report-event-list li {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr);
+  gap: 0.5rem 1.5rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.report-event-list time {
+  color: var(--ink-2);
+  font-size: var(--fs-row);
+}
+
+.report-event-list p {
+  white-space: pre-wrap;
+  margin-top: 0.25rem;
+}
+
+@media (max-width: 599.98px) {
+  .report-facts,
+  .report-event-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .insight-table {
+    min-width: 36rem;
+  }
+
+  .report-context .section-head {
+    flex-wrap: wrap;
+  }
+
+  .history-stats .history-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .history-stats .history-summary > div:nth-child(n) {
+    border: 0;
+    padding-left: 0;
+  }
+}
+
+@page {
+  margin: 15mm;
+}
+
+@media print {
+  /* Print the report, not the application shell. Keep a light chart even in dark mode. */
+  body:has(.mentor-report) {
+    color-scheme: light;
+    --ground: #fff;
+    --paper: #fff;
+    --wash: #f2eee7;
+    --ink: #1a242b;
+    --ink-2: #555e62;
+    --line: #e0d9ce;
+    --line-strong: #bdb4a7;
+    --zone-very-low-fill: #8e1b1b;
+    --zone-very-low-text: #7a1616;
+    --zone-very-low-tint: #f7e3e3;
+    --zone-low-fill: #d7372a;
+    --zone-low-text: #b3261e;
+    --zone-low-tint: #fceae7;
+    --zone-target-fill: #3c9a55;
+    --zone-target-text: #1e6b35;
+    --zone-target-tint: #e9f5ec;
+    --zone-high-fill: #f0c232;
+    --zone-high-text: #7a5900;
+    --zone-high-tint: #fdf5d7;
+    --zone-very-high-fill: #e8772e;
+    --zone-very-high-text: #9e430e;
+    --zone-very-high-tint: #fceade;
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 10pt;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body:has(.mentor-report) .rail,
+  body:has(.mentor-report) .topbar,
+  body:has(.mentor-report) .tabbar,
+  body:has(.mentor-report) .notice-bar,
+  body:has(.mentor-report) .skip-link,
+  body:has(.mentor-report) .page-header,
+  body:has(.mentor-report) .workspace-status,
+  .mentor-report .report-screen-only,
+  .mentor-report .report-print,
+  .mentor-report .recharts-tooltip-wrapper {
+    display: none !important;
+  }
+
+  body:has(.mentor-report) .shell,
+  body:has(.mentor-report) .main {
+    display: block;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .mentor-report {
+    border: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .mentor-report:not(.report-expanded) .report-details {
+    display: block;
+  }
+
+  .mentor-report details::details-content {
+    content-visibility: visible;
+    display: block;
+  }
+
+  .mentor-report .disclosure-section > summary {
+    margin-bottom: 1rem;
+  }
+
+  .mentor-report .disclosure-section > summary::before {
+    display: none;
+  }
+
+  .mentor-report .sheet-section {
+    padding: 5mm 0;
+    break-inside: avoid;
+  }
+
+  .mentor-report h2,
+  .mentor-report caption {
+    break-after: avoid;
+  }
+
+  .mentor-report p,
+  .mentor-report li {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .mentor-report .report-facts,
+  .mentor-report .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3mm 6mm;
+  }
+
+  .mentor-report .stats > div {
+    border: 0;
+    padding: 0;
+    break-inside: avoid;
+  }
+
+  .mentor-report .stat-value {
+    font-size: 16pt;
+  }
+
+  .mentor-report .chart,
+  .mentor-report .chart-plot {
+    margin-inline: 0;
+    break-inside: avoid;
+  }
+
+  /* ResponsiveContainer needs a nonzero measured height when print media changes. */
+  .mentor-report .recharts-responsive-container,
+  .mentor-report .recharts-responsive-container > div,
+  .mentor-report .recharts-wrapper {
+    width: 100% !important;
+    height: 280px !important;
+    max-height: none !important;
+  }
+
+  .mentor-report .recharts-surface {
+    display: block;
+    width: 100%;
+    height: 280px;
+  }
+
+  .mentor-report .insight-table-scroll {
+    overflow: visible;
+  }
+
+  .mentor-report .insight-table {
+    min-width: 0;
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
+
+  .mentor-report .insight-table th,
+  .mentor-report .insight-table td {
+    padding: 2mm;
+  }
+
+  .mentor-report thead {
+    display: table-header-group;
+  }
+
+  .mentor-report tr,
+  .mentor-report .report-event-list li {
+    break-inside: avoid;
+  }
+
+  .mentor-report .report-events {
+    break-inside: auto;
+  }
+}

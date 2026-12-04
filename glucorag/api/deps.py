@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, Header, HTTPException, Request
 
 from glucorag.core.accounts import token_hash
-from glucorag.core.storage import StoredUser
+from glucorag.core.storage import StoredUser, UserGoneError
 from glucorag.service import GlucoseService
 
 SESSION_COOKIE = "glucorag_session"
@@ -128,3 +128,36 @@ def require_user(principal: Annotated[Principal, Depends(require_principal)]) ->
 
 CurrentUser = Annotated[StoredUser, Depends(require_user)]
 CurrentPrincipal = Annotated[Principal, Depends(require_principal)]
+
+
+def demo_patient_id(user: StoredUser) -> str:
+    """Server-owned namespace, never accepted from a caller."""
+    return f"demo:{user.patient_id}"
+
+
+class WorkspaceUser(StoredUser):
+    workspace: Literal["personal", "demo"] = "personal"
+
+
+def require_workspace_user(
+    request: Request, principal: CurrentPrincipal, user: CurrentUser, service: Service,
+    x_glucorag_workspace: Annotated[Literal["personal", "demo"], Header()] = "personal",
+) -> WorkspaceUser:
+    if x_glucorag_workspace == "demo" and principal.bearer:
+        raise HTTPException(403, "Device tokens cannot access the demo workspace.")
+    patient_id = demo_patient_id(user) if x_glucorag_workspace == "demo" else user.patient_id
+    if (x_glucorag_workspace == "demo" and request.method == "GET"
+            and request.url.path.rstrip("/") == "/me"):
+        try:
+            service.ensure_demo(user)
+        except UserGoneError as e:
+            raise HTTPException(401, "Sign in to continue") from e
+    return WorkspaceUser(
+        **{**user.model_dump(), "patient_id": patient_id,
+           "unit": service.storage.profile_unit(patient_id)
+           if x_glucorag_workspace == "demo" else user.unit},
+        workspace=x_glucorag_workspace,
+    )
+
+
+CurrentWorkspace = Annotated[WorkspaceUser, Depends(require_workspace_user)]

@@ -4,6 +4,33 @@ This project forecasts blood glucose 15–60 minutes ahead, with uncertainty ban
 
 > **Research use only.** This is not a medical device. See `docs/RISK_REGISTER.md` and `docs/MODEL_CARD.md`.
 
+## Start here
+
+| Task | Guide |
+|---|---|
+| Run the website and API | [Setup](#setup) and [serving](#the-app-serving-accounts-and-the-website) |
+| Develop the website | [Web README](web/README.md), [design](web/DESIGN.md) |
+| Build or install the phone/watch apps | [Android README](android/README.md) |
+| Understand model evidence and safety limits | [Model card](docs/MODEL_CARD.md), [risk register](docs/RISK_REGISTER.md) |
+| Check a change before opening a PR | [Development checks](#development) |
+
+### Repository areas
+
+| Directory | Contents |
+|---|---|
+| `glucorag/` | Python API, storage, forecasting, training and data-processing source |
+| `web/` | Website source and frontend checks; builds into ignored `glucorag/api/static/` |
+| `android/` | Phone, Wear OS, shared rules and shared on-device inference |
+| `tests/` | Python behavior and integration tests |
+| `docker/`, `.github/workflows/` | Container definitions and automated checks |
+| `docs/`, `reports/` | Safety/model documentation, design history and checked-in research results |
+| `assets/`, root presentation files and `build_*.py` | Research presentation material, separate from runtime application code |
+
+Local datasets (`data/`), trained server models (`models/`), databases, logs, virtual environments
+and generated builds are not source files and must not be committed. Android's bundled inference
+model and documented development signing key are intentional exceptions; never use that key for
+production signing. Existing presentation files are retained rather than moved or deleted.
+
 ## Layout
 | Package | Responsibility |
 |---|---|
@@ -21,8 +48,16 @@ This project forecasts blood glucose 15–60 minutes ahead, with uncertainty ban
 
 ## Setup
 ```bash
-uv venv && source .venv/bin/activate
-uv pip install -e ".[dev,sim]"
+uv venv
+uv pip install -e ".[dev]"
+source .venv/bin/activate
+```
+
+Python 3.12+ is required. Install Node.js 22 for the website and JDK 17 plus the Android SDK
+for mobile development. Optional research tooling is installed separately:
+
+```bash
+uv pip install -e ".[sim,export]"  # simulator and ONNX export/parity checks
 ```
 
 **Data:**
@@ -55,20 +90,23 @@ glucorag-release --artifact models/shanghai-v1 --data-root data/raw/shanghai \
 Build the website once (output goes to `glucorag/api/static/`), then start the server:
 ```bash
 (cd web && npm ci && npm run build)
-GLUCORAG_MODEL_PATH=models/shanghai-v1 GLUCORAG_SIM_REPORT=reports/sim/report.json glucorag-serve
+GLUCORAG_MODEL_PATH=models/shanghai-v1 GLUCORAG_SIM_REPORT=reports/sim/report.json uv run --no-sync python -m glucorag.api
 # GLUCORAG_MODEL_PATH=models serves whichever version models/CURRENT names
 ```
-Open **http://127.0.0.1:8000/ui/** and choose **Create account**. Each person gets their own forecast:
+Open **http://127.0.0.1:8000/ui/** and choose **Use the website** to create an account, or **Get the Android app** for phone-only use without an account or server. Each website account gets its own forecast:
 1. **Sign up** with an email and a password of at least 10 characters, and confirm you understand it is a research prototype.
 2. **About you:** diabetes type, age, sex and BMI (worked out from height and weight by default, or typed). These are the model's static inputs. Choose mg/dL or mmol/L.
 3. **Add your data.** The recommended way is **Live from your phone**: get the phone app (**Get the phone app**, `/ui/help/phone`) and **Connect a phone** (the pairing QR opens right there). Or:
-   - import a FreeStyle LibreView, Dexcom Clarity or generic CSV export (time zone detected from the browser; unit and date order auto-detected and overridable);
-   - load a 48-hour sample trace (also on the Add data page);
+   - preview a FreeStyle LibreView, Dexcom Clarity or generic CSV export before saving (time zone, unit and date order are shown); **Undo this import** removes only that batch’s new readings and rebuilds forecasts;
+   - open the isolated **Demo workspace** and load a 48-hour steady-day, after-meal-rise or overnight-low scenario; resetting it never deletes personal readings;
    - type readings in one at a time.
 
    Forecasts start after 2 hours of readings. Imports may include earlier readings than ones already there; forecasts and alerts are recalculated from the earliest new reading.
-4. **Today** shows the current value and trend, the next hour as a forecast band, and a plain sentence ("198 mg/dL, steady. Likely about 185 in 30 min.", "Heading below 70 in about 25 min (could reach 68).", "In range for the next hour."). Once 20 forecasts can be checked against later readings, one line says how close the 30-minute forecast usually came over the last 7 days. **History** shows 24 h to 14 days, time in ranges, average, GMI and variability.
+4. **Overview** leads with the latest reading, age, trend and coverage-qualified daily metrics. Choose 3/6/12/24-hour chart windows and 30/60-minute estimates. **Understand this forecast** reveals all horizons, nominal model ranges and matched accuracy evidence—not guaranteed probabilities. Workspace settings show source/computation details; demo and stale-data warnings remain visible. **Glucose trends** starts with the chart, average, time in range and coverage; expand **More statistics** or **Compare weeks** for deeper analysis. GMI requires 14 days of evidence and at least 70% estimated coverage. **Create a report**, then **Print / Save PDF**, includes the selected chart, sources, timestamps, annotations and limitations.
 5. **Settings:** profile, alert sensitivity (standard, cautious or very cautious band), units, CSV export, password change, deleting readings, deleting the account (password required).
+6. **Daily journal** records meals, exercise, sleep, symptoms and medication events. Notes appear alongside history for their selected period; they do not enter the forecast model or provide treatment advice. **Alerts** shows actual recorded alerts; **Devices** provides phone pairing, revocation and phone/watch guidance.
+
+The browser selects `personal` or `demo` with `X-GlucoRAG-Workspace`; the server derives the owned dataset from the authenticated account. Phone bearer uploads remain personal-only. Provenance is stored with readings and included in CSV exports. Explicitly synthetic CSVs are refused in personal mode: switch to demo before importing them. Legacy readings have unknown provenance; do not interpret them as verified sensor readings.
 
 **Clinician accounts** see the ward, patient, alert, model and system pages instead. Self-signup never creates them; an operator does:
 ```bash
@@ -96,7 +134,25 @@ For frontend development: `cd web && npm run dev` (Vite on :5173, API proxied to
 - App downloads (public): `GET /downloads` (where to get the apps), `GET /download/phone.apk` and `/download/watch.apk` (when configured, `application/vnd.android.package-archive`)
 - `GET /metrics` (Prometheus), `GET /healthz`, `/ui/` (website)
 
-**Alerts** fire when the person's selected forecast quantile reaches ≤ 70 mg/dL (hypo) or ≥ 180 (hyper) within the hour, with two exceptions that cut noise: no hyper alert while the latest reading is already ≥ 180 and no hypo alert while it is already ≤ 70 (Today already says "High now" / "Low now"), and a hyper alert needs the quantile to reach at least 190 (10 above the threshold) at some horizon. Hypo alerts keep no margin. The status ("at risk") is unaffected, and the phone's on-device alerts follow the same rule.
+**Website alert history** includes two separate kinds of glucose events:
+- **Recorded low/high:** a stored reading at or below 70 mg/dL or at or above 180 mg/dL. These are saved even during forecast warm-up or a data gap, independently of sensitivity. Entries show the reading time and value—not a claim that an old reading is current.
+- **Forecast warning:** the selected model estimate crosses a limit within the next hour while the latest reading is not already beyond that limit. High forecasts also need to reach 190 mg/dL (the default 10 mg/dL margin); low forecasts have no extra margin. The phone's on-device forecast rule is unchanged.
+
+Repeated readings in one continuous low/high episode do not create repeated events. A recovery
+and same-direction reentry is subject to a default 30-minute cooldown. A first escalation to
+≤54 or ≥250 mg/dL can create an additional event independently of the initial onset cooldown.
+Recorded and predicted events have separate repeat tracking. Fast changes within the limits alone
+do not create a separate rate-of-change alarm.
+
+**Alert sensitivity** offers Standard warnings, More warnings and Most warnings. These check
+progressively broader forecast estimates; they do not change low/high limits, readings, treatment
+or personal targets. Broader estimates can produce additional false alarms, not validated risk
+probabilities or guaranteed earlier warnings.
+
+Existing historical records are not silently rewritten on upgrade. New readings and timeline
+replay record these events; reload a synthetic demo scenario to regenerate its demonstration
+history. Demo and personal histories remain isolated. This website is not an emergency service
+and does not deliver background notifications when closed; keep the CGM's own alarms enabled.
 
 **Live accuracy (drift):** each stored forecast is matched to the reading nearest its 30- and 60-minute target (within half the sampling interval; forecasts without one are left out). `GET /model/accuracy` returns rolling 7- and 30-day RMSE, MAE and 50 %/80 % band coverage for the cohort, each model version and each patient, a 30-day daily series with alert counts, and a warning when the served version's 7-day RMSE is more than 25 % above its evaluation's test RMSE. The staff Model page shows it.
 
@@ -105,6 +161,7 @@ Everything except `/healthz`, `/downloads`, `/download/*`, `/ui/`, register, log
 **Main settings (`GLUCORAG_*`):**
 - `MODEL_PATH`, `DB_PATH`, `SIM_REPORT`, `API_KEYS` (optional, comma-separated)
 - `ALLOW_SIGNUP` (default true), `COOKIE_SECURE` (unset = only over HTTPS), `SESSION_DAYS` (14), `IMPORT_MAX_DAYS` (30: an import keeps the last N days of its file)
+- `TEMPORARY_STORAGE` (default false), `STORAGE_NOTICE` (optional): disclose ephemeral hosting to signed-in users. The Render demo image sets `GLUCORAG_TEMPORARY_STORAGE=true`; this warning does not provide persistence or backups.
 - `PUBLIC_URL` (optional): the address phones use to reach the server, put in pairing QR codes, e.g. `http://192.168.1.20:8000`
 - `PHONE_APK`, `WATCH_APK` (optional): paths to the phone and watch app files, offered at `/download/phone.apk` and `/download/watch.apk` and linked from the website's help pages; unset = the help pages point to the project's GitHub releases
 - `CLOCK` (`wall` or `data`)
@@ -118,12 +175,39 @@ docker compose -f docker/compose.yaml up --build
 # then open http://localhost:8000/ui/ ; GLUCORAG_ALLOW_SIGNUP=false closes self-signup
 ```
 
+**Render free-demo packaging:** `docker/Dockerfile.render` builds the website, CPU inference service
+and APK download endpoints. Use an allowlisted build directory containing `web/` (without
+`node_modules`), `glucorag/` (without caches/static output), `pyproject.toml`, `README.md`,
+`models/shanghai-v1/`, `reports/sim/report.json`, and `installers/` copied from
+`dist/installers/`; copy the Render Dockerfile there as `Dockerfile`. Do not upload local
+databases, raw datasets, `.env` files or signing keys. Route HTTPS to port8000, set the health
+check to `/healthz`, and set `GLUCORAG_PUBLIC_URL` to the assigned HTTPS origin.
+Secure cookies are enabled. The free service has no persistent disk: accounts and readings
+can disappear on restart/redeploy, and idle instances may sleep. Use synthetic data only.
+The `glucorag-phone-demo.apk` and `glucorag-wear-demo.apk` installers use the shared development
+certificate for sideloaded demonstrations, not production distribution; checksums accompany them.
+
+Live mentor demo: https://glucorag-mentor-demo.onrender.com/ui/
+Phone installer: https://glucorag-mentor-demo.onrender.com/download/phone.apk
+Wear OS installer: https://glucorag-mentor-demo.onrender.com/download/watch.apk
+Render service `srv-dc600p56e07s73cberfg` uses the isolated
+`deploy/render-demo-20261129` branch (deployment commit `96f60f6`), with automatic deploys disabled.
+Verified public signup, profile setup, sample-data forecasting, health and APK checksums.
+
 ## Phone and watch (Wear OS)
-A **phone app** receives readings live from Juggluco or xDrip+ and uploads them; a **watch app**
-(Galaxy Watch4 Classic, Wear OS 6) shows your current value, the next hour and alerts as watch-face
-complications, a tile and an app. Run the server on your home network
-(`GLUCORAG_HOST=0.0.0.0 glucorag-serve`), then on the website open Settings > Connected devices >
-Connect a phone and scan the QR code with the phone app. The website's help pages
+The **phone app** receives readings live from Juggluco or xDrip+ and computes forecasts and alerts
+on the phone. Choose **Use on this phone only** for offline use without an account or server.
+The **watch app** can compute forecasts locally from clearly labelled **simulated readings** without
+the phone app running. Open **Watch settings**, save your profile, then **Start simulation**.
+**Compute on Phone** delegates that simulation to a reachable paired phone; **Compute on Watch**
+returns it to the watch. The watch delivers simulation alerts in both modes. **Use phone-fed source**
+instead displays the phone's personal forecast through complications, a tile and the app.
+This is not standalone CGM acquisition: the Galaxy Watch4 Classic's built-in sensors cannot
+measure glucose, and a real sensor-to-watch integration has not been verified. Initial watch
+provisioning/pairing may still require a phone. See `android/README.md` for mode and battery limits.
+To also see readings on the website, run a server on your home network
+(`GLUCORAG_HOST=0.0.0.0 glucorag-serve`), then open Settings > Connected devices >
+Connect a phone on the website and scan the QR code with the phone app. The website's help pages
 (`/ui/help/phone`, `/ui/help/watch`) walk through getting and installing both apps. Build,
 install and set-up steps: `android/README.md`.
 
@@ -142,8 +226,58 @@ measured. See `edge/README.md`.
 Full results: `docs/MODEL_CARD.md`, `reports/`.
 
 ## Development
+
+Run these from the repository root after installing the development dependencies above.
+`uv run --no-sync` uses the existing environment; it does not install missing tools.
+
+### Python
+
 ```bash
-ruff check . && pyright && pytest -q
+uv run --no-sync ruff check .
+uv run --no-sync pyright
+uv run --no-sync pytest -q
 ```
 
-CI is in `.github/workflows/ci.yml`; pre-commit hooks are in `.pre-commit-config.yaml`.
+Simulator/export tests need the optional `sim,export` dependencies; without them those modules
+are skipped. CI installs these extras. Comparison against the local trained Shanghai artifact
+also requires `models/shanghai-v1/`; that private artifact is not committed. Simulator reports
+need at least one full day (`--days 1`). Do not suppress diagnostics to make CI green.
+
+### Website
+
+```bash
+cd web
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+### Android and Wear OS
+
+With JDK 17 and the SDK configured as described in [android/README.md](android/README.md):
+
+```bash
+cd android
+./gradlew :shared:testDebugUnitTest :inference:testDebugUnitTest \
+  :phone:testDebugUnitTest :wear:testDebugUnitTest \
+  :phone:lintDebug :wear:lintDebug :phone:assembleDebug :wear:assembleDebug
+```
+
+### Container
+
+With Docker running, from the repository root:
+
+```bash
+docker build -f docker/Dockerfile -t glucorag:local .
+```
+
+The standard image mounts model artifacts at runtime; Render packaging uses the separate,
+allowlisted staging process documented above. Do not remove the root exclusions for private
+data/models simply to build the Render image from a developer checkout.
+
+CI is in [`.github/workflows/ci.yml`](.github/workflows/ci.yml); pre-commit hooks are in
+`.pre-commit-config.yaml`. Checks run for open pull requests and pushes to `main`. After a PR is
+merged, create a new branch and PR for further work—pushing to the old branch does not update
+`main` or reopen the merged PR.

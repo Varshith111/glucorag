@@ -7,18 +7,6 @@ export function quantileIndex(quantiles: readonly number[], q: number): number {
   return quantiles.findIndex((level) => Math.abs(level - q) < EPS);
 }
 
-/**
- * A forecast level in a person's words: 0.5 is "Most likely", 0.25 "1 in 4 chance below",
- * 0.9 "1 in 10 chance above". A chance that is no "1 in N" reads as a percentage.
- */
-export function chanceLabel(q: number): string {
-  if (Math.abs(q - 0.5) < EPS) return 'Most likely';
-  const side = q < 0.5 ? 'below' : 'above';
-  const chance = q < 0.5 ? q : 1 - q;
-  const n = Math.round(1 / chance);
-  return Math.abs(1 / n - chance) < 1e-3 ? `1 in ${n} chance ${side}` : `${Math.round(chance * 100)}% chance ${side}`;
-}
-
 /** Prediction with quantile levels sorted ascending (columns permuted) and horizons sorted. */
 export interface SortedForecast {
   t0: WallTime;
@@ -92,6 +80,8 @@ export interface FanPoint {
   /** [low, high] per ribbon, lightest to deepest. */
   outer: [number, number] | null;
   mid: [number, number] | null;
+  /** Exact q0.10–q0.90 range, including when the technical mid ribbon is deduplicated. */
+  estimatedRange: [number, number] | null;
   inner: [number, number] | null;
   median: number | null;
 }
@@ -118,13 +108,17 @@ function band(f: SortedForecast, row: number[], pair: [number, number] | null): 
 export function buildFan(p: Prediction, anchor?: number | null): FanPoint[] {
   const f = sortForecast(p);
   const levels = bandLevels(f.quantiles);
+  const estimatedLevels: [number, number] | null =
+    pick(f.quantiles, 0.1) !== null && pick(f.quantiles, 0.9) !== null ? [0.1, 0.9] : null;
   const points: FanPoint[] = f.horizons.map((h, i) => {
     const row = f.values[i] ?? [];
+    const mid = band(f, row, levels.mid);
     return {
       t: f.t0 + h * MINUTE,
       horizon: h,
       outer: band(f, row, levels.outer),
-      mid: band(f, row, levels.mid),
+      mid,
+      estimatedRange: mid ?? band(f, row, estimatedLevels),
       inner: band(f, row, levels.inner),
       median: levels.median === null ? null : valueAt(f, row, levels.median),
     };
@@ -135,6 +129,7 @@ export function buildFan(p: Prediction, anchor?: number | null): FanPoint[] {
       horizon: 0,
       outer: levels.outer ? [anchor, anchor] : null,
       mid: levels.mid ? [anchor, anchor] : null,
+      estimatedRange: estimatedLevels ? [anchor, anchor] : null,
       inner: levels.inner ? [anchor, anchor] : null,
       median: anchor,
     });
@@ -189,6 +184,7 @@ export interface ChartRow {
   glucose?: number | null;
   outer?: [number, number] | null;
   mid?: [number, number] | null;
+  estimatedRange?: [number, number] | null;
   inner?: [number, number] | null;
   median?: number | null;
 }
@@ -198,7 +194,7 @@ export function mergeChartRows(readings: readonly ReadingPoint[], fan: readonly 
   const byT = new Map<number, ChartRow>();
   for (const r of readings) byT.set(r.t, { ...byT.get(r.t), t: r.t, glucose: r.glucose });
   for (const p of fan) {
-    byT.set(p.t, { ...byT.get(p.t), t: p.t, outer: p.outer, mid: p.mid, inner: p.inner, median: p.median });
+    byT.set(p.t, { ...byT.get(p.t), t: p.t, outer: p.outer, mid: p.mid, estimatedRange: p.estimatedRange, inner: p.inner, median: p.median });
   }
   return [...byT.values()].sort((a, b) => a.t - b.t);
 }

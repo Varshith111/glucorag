@@ -48,3 +48,13 @@ class AlertDeduplicator:
     def forget(self, patient_id: str) -> None:
         for key in [k for k in self._state if k[0] == patient_id]:
             del self._state[key]
+
+    def snapshot(self, patient_id: str) -> dict[str, tuple[bool, datetime | None]]:
+        """Capture one patient's mutable state for an atomic service operation."""
+        return {kind: (state.active, state.last_raised)
+                for (pid, kind), state in self._state.items() if pid == patient_id}
+
+    def restore(self, patient_id: str, snapshot: dict[str, tuple[bool, datetime | None]]) -> None:
+        self.forget(patient_id)
+        for kind, (active, last_raised) in snapshot.items():
+            self._state[patient_id, kind] = _State(active, last_raised)

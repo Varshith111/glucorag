@@ -10,16 +10,17 @@ Research prototype. Not a medical device. It must never present itself as a basi
 - **Primary: a person living with diabetes who wears a CGM.**
   - They use it on a phone or laptop, at home or on the go, glancing at it a few times a day, and on a Wear OS watch (watch-face complications, a tile and an app) fed by the GlucoRAG phone app.
   - They want three things answered at a glance: where they are now, which way they are heading, and whether they will go low or high in the next hour.
-  - They get data in by exporting from FreeStyle LibreView or Dexcom Clarity, by typing readings, by trying a bundled sample, or live from Juggluco or xDrip+ through the GlucoRAG phone app.
+  - Readings arrive through CSV preview/import, manual entry, or Juggluco/xDrip+ phone uploads. Sensorless demonstrations use a separate, explicitly synthetic workspace with resettable scenarios.
 - **Secondary: clinicians.** Staff accounts monitor every registered person (ward, alerts) and check the model (accuracy against the published paper, release status, in-silico trial) and the service.
 - **Devices and scripts** use API keys to stream readings.
 
 ## Jobs, in priority order (person)
 1. See the next hour: current value, trend, forecast band, and any low/high warning with its timing.
-2. Get data in quickly: file import, a single reading, or the sample.
-3. Review recent days: chart, time in ranges, average, GMI, variability, alerts.
+2. Get data in safely: preview imports, save them, and undo only the added batch if needed.
+3. Review recent days: coverage-aware summaries, adequately supported GMI, adjacent-week comparisons, and event notes.
 4. Tune it: units, alert sensitivity, profile.
-5. Own the data: export everything, delete readings, delete the account.
+5. Own the data: source-labelled CSV export, printable mentor report, scoped import undo, reading deletion and account deletion.
+6. Understand limitations: nominal forecast ranges are not probability guarantees; synthetic evaluation is not clinical validation; temporary hosting is not a durable health record.
 
 ## Vocabulary the audience already reads
 - **Ambulatory Glucose Profile (AGP)** reports.
@@ -56,4 +57,4 @@ Research prototype. Not a medical device. It must never present itself as a basi
 - **Sessions:** an HttpOnly SameSite=Strict cookie. No token is ever stored in JavaScript-readable storage.
 - **Accessibility:** WCAG 2.1 AA.
 - **Units:** mg/dL and mmol/L are both first-class.
-- **Phone and watch:** the watch shows only what the phone sends; every watch surface shows the reading's age or time, values grey after 15 min, and a forecast disappears an hour after it was made. Watch alerts are the phone's notifications, mirrored; they never replace the CGM app's alarms.
+- **Phone and watch:** local inference is supported; standalone watch acquisition currently uses explicitly simulated readings. Watch computation does not measure glucose. The website reports its own server computation and must not claim knowledge of the current phone/watch mode or sensor connection.

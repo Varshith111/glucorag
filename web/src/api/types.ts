@@ -238,6 +238,28 @@ export interface ModelFacts {
   hyper_mg_dl: number;
 }
 
+export interface Provenance {
+  sources: Record<string, number>;
+  synthetic: boolean;
+  latest_source: string | null;
+}
+
+export interface HealthEvent {
+  id: number;
+  kind: 'meal' | 'exercise' | 'sleep' | 'symptom' | 'medication';
+  timestamp: ApiDateTime;
+  note: string;
+  label: string | null;
+}
+
+export interface ImportBatch {
+  id: string;
+  created_at: ApiDateTime;
+  count: number;
+  first: ApiDateTime | null;
+  last: ApiDateTime | null;
+}
+
 export interface MeInfo {
   email: string;
   role: Role;
@@ -245,6 +267,9 @@ export interface MeInfo {
   profile: Profile | null;
   readings: { count: number; first: ApiDateTime | null; last: ApiDateTime | null };
   model: ModelFacts;
+  workspace?: 'personal' | 'demo';
+  provenance?: Provenance;
+  deployment?: { temporary_storage: boolean; notice: string | null };
 }
 
 /** A phone signed in with a device token (`GET /me/devices`). */
@@ -285,6 +310,8 @@ export interface MeReading {
   timestamp: ApiDateTime;
   glucose_mg_dl: number;
   flag: string;
+  source?: string;
+  batch_id?: string | null;
 }
 
 export interface MeHistory {
@@ -341,6 +368,9 @@ export interface ImportResult {
   first: ApiDateTime;
   last: ApiDateTime;
   window_days: number;
+  preview?: boolean;
+  batch_id?: string | null;
+  preview_readings?: { timestamp: ApiDateTime; glucose_mg_dl: number; already_present: boolean }[];
 }
 
 export interface SampleResult {
@@ -359,6 +389,13 @@ export interface MeAccuracy {
   min_count: number;
   /** Null while `count < min_count`. */
   median_abs_error_mg_dl: number | null;
+  workspace?: 'personal' | 'demo';
+  provenance?: Provenance;
+  window_start?: ApiDateTime | null;
+  window_end?: ApiDateTime | null;
+  evaluation_start?: ApiDateTime | null;
+  evaluation_end?: ApiDateTime | null;
+  evaluated_days?: number;
 }
 
 // ---------- Live accuracy (staff, `GET /model/accuracy`) ----------

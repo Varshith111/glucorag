@@ -45,10 +45,9 @@ dev = [
     "pyright>=1.1.300",
     "httpx>=0.27.0",
 ]
-# In-silico trial (M7). simglucose imports pkg_resources (removed in setuptools 81) and gym.
+# In-silico trial (M7). Keep simglucose's own gym pin; pkg_resources needs setuptools <81.
 sim = [
     "simglucose==0.2.11",
-    "gym==0.26.2",
     "setuptools<81",
     "matplotlib>=3.8",
 ]

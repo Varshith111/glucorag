@@ -10,19 +10,28 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import org.glucorag.shared.GlucoseUnit
+import org.glucorag.shared.Server
 import org.glucorag.shared.Snapshot
 import org.glucorag.shared.SnapshotCodec
 
 private val Context.snapshotDataStore: DataStore<Preferences> by preferencesDataStore(name = "snapshot")
 
-/** The latest snapshot from the phone, kept as its JSON bytes. */
+/** Companion bytes are retained separately; active surfaces select the watch-owned source. */
 class SnapshotStore(context: Context) {
     private val store = context.applicationContext.snapshotDataStore
 
-    val flow: Flow<Snapshot?> = store.data
+    private val companionFlow: Flow<Snapshot?> = store.data
         .map { it[KEY] }
         .distinctUntilChanged()
         .map { json -> json?.let { SnapshotCodec.decode(it.encodeToByteArray()) } }
+
+    val flow: Flow<Snapshot?> = combine(companionFlow, WatchRuntimeStore(context).flow) { companion, runtime ->
+        if (runtime.source == WatchSource.COMPANION) companion else runtime.snapshot ?: Snapshot(
+            SnapshotCodec.VERSION, runtime.unit, null, emptyList(), null, null,
+            Server(if (runtime.running) "watch_setup" else "simulation_stopped", 0), 0, simulated = true)
+    }.distinctUntilChanged()
 
     suspend fun latest(): Snapshot? = flow.first()
 

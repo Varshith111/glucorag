@@ -23,6 +23,7 @@ import { SystemPage } from './pages/SystemPage';
 import { TodayPage } from './pages/TodayPage';
 import { WardPage } from './pages/WardPage';
 import { WelcomePage } from './pages/WelcomePage';
+import { DevicesPage, JournalPage, NotificationsPage, ResearchPage } from './pages/WorkspacePages';
 
 function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -68,7 +69,7 @@ export function App() {
   const [queryClient] = useState(makeQueryClient);
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename="/ui" future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter basename="/ui">
         <AuthProvider>
           <Routes>
             {/* Install help is open to everyone: set-up, Settings and signed-out visitors link here. */}
@@ -91,8 +92,12 @@ export function App() {
                   <Route index element={<TodayPage />} />
                   <Route path="history" element={<HistoryPage />} />
                   <Route path="add" element={<AddDataPage />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                  <Route path="journal" element={<JournalPage />} />
+                  <Route path="devices" element={<DevicesPage />} />
                 </Route>
                 <Route path="settings" element={<SettingsPage />} />
+                <Route path="research" element={<ResearchPage />} />
                 <Route element={<Gate area="staff" />}>
                   <Route path="ward" element={<WardPage />} />
                   <Route path="patients/:id" element={<PatientPage />} />

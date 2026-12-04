@@ -18,7 +18,7 @@ jobs:
           uv venv --clear
           uv pip install --index-strategy unsafe-best-match \
             --extra-index-url https://download.pytorch.org/whl/cpu \
-            -e ".[dev]"
+            -e ".[dev,sim,export]"
       - name: Lint
         run: uv run --no-sync ruff check .
       - name: Type-check
@@ -62,7 +62,7 @@ jobs:
           packages: ''
       - run: >-
           ./gradlew
-          :shared:testDebugUnitTest :phone:testDebugUnitTest :wear:testDebugUnitTest
+          :shared:testDebugUnitTest :inference:testDebugUnitTest :phone:testDebugUnitTest :wear:testDebugUnitTest
           :phone:lintDebug :wear:lintDebug
           :phone:assembleDebug :wear:assembleDebug
 
@@ -78,11 +78,14 @@ jobs:
       - name: Install toolchains
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+          sudo apt-get install -y --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
       - name: Install
         run: |
           uv venv --clear
-          uv pip install --index-strategy unsafe-best-match             --extra-index-url https://download.pytorch.org/whl/cpu             -e ".[dev]"
+          uv pip install --index-strategy unsafe-best-match \
+            --extra-index-url https://download.pytorch.org/whl/cpu \
+            -e ".[dev]"
       - name: Fetch CMSIS-DSP and CMSIS 6 (pinned tags)
         run: make -C edge fetch
       - name: C vs PyTorch (host, Cortex-M4F on QEMU) and nRF52832 fit

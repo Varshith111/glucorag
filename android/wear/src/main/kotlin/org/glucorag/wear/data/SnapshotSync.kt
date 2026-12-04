@@ -37,8 +37,22 @@ object SnapshotSync {
     suspend fun receive(context: Context, bytes: ByteArray): Snapshot? = mutex.withLock {
         val app = context.applicationContext
         val saved = SnapshotStore(app).save(bytes) ?: return@withLock null
-        update(app, saved) { pusher, kind, now -> pusher.decide(kind, now) }
+        if (WatchRuntimeStore(app).current().source == WatchSource.COMPANION) {
+            update(app, saved) { pusher, kind, now -> pusher.decide(kind, now) }
+        }
         saved
+    }
+
+    /** Local results use the same publishing hooks, without writing into companion storage. */
+    suspend fun refresh(context: Context) = mutex.withLock {
+        val app = context.applicationContext
+        val snapshot = SnapshotStore(app).latest()
+        update(app, snapshot) { pusher, kind, now -> pusher.decide(kind, now) }
+        // A source/label change must be visible even when its clinical status is unchanged.
+        TileService.getUpdater(app).requestUpdate(GlucoseTileService::class.java)
+        for (service in listOf(NowComplicationService::class.java, NextHourComplicationService::class.java)) {
+            ComplicationDataSourceUpdateRequester.create(app, ComponentName(app, service)).requestUpdateAll()
+        }
     }
 
     /** Sends updates held back by the throttle; run by [DeferredUpdateWorker]. */

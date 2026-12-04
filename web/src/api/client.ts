@@ -1,3 +1,4 @@
+import { currentWorkspace } from '../lib/workspace';
 import { ApiError, NetworkError, NotFoundError, UnauthorizedError } from './errors';
 import type {
   Account,
@@ -10,6 +11,8 @@ import type {
   ExportKind,
   Forecast,
   Health,
+  HealthEvent,
+  ImportBatch,
   History,
   HistoryQuery,
   ImportDates,
@@ -42,6 +45,7 @@ export interface ApiClientOptions {
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  workspace?: 'personal' | 'demo';
   query?: Record<string, QueryValue>;
   /** Sent as JSON. */
   json?: unknown;
@@ -108,6 +112,9 @@ export class ApiClient {
 
   async request(path: string, options: RequestOptions = {}): Promise<Response> {
     const headers = new Headers({ Accept: options.accept ?? 'application/json' });
+    if (path === '/me' || path.startsWith('/me/')) {
+      headers.set('X-GlucoRAG-Workspace', options.workspace ?? currentWorkspace());
+    }
     let body: string | undefined;
     if (options.json !== undefined) {
       headers.set('Content-Type', 'application/json');
@@ -210,12 +217,32 @@ export class ApiClient {
     return this.send('/me/readings', { method: 'POST', json: reading });
   }
 
-  importFile(text: string, tz: string, unit: ImportUnit, dates: ImportDates = 'auto'): Promise<ImportResult> {
-    return this.send('/me/import', { method: 'POST', query: { tz, unit, dates }, text, contentType: 'text/csv' });
+  importFile(text: string, tz: string, unit: ImportUnit, dates: ImportDates = 'auto', preview = false): Promise<ImportResult> {
+    return this.send('/me/import', { method: 'POST', query: { tz, unit, dates, preview }, text, contentType: 'text/csv' });
   }
 
-  loadSample(): Promise<SampleResult> {
-    return this.send('/me/sample', { method: 'POST' });
+  loadSample(scenario: 'steady' | 'meal' | 'overnight_low' = 'steady'): Promise<SampleResult> {
+    return this.send('/me/sample', { method: 'POST', json: { scenario }, workspace: 'demo' });
+  }
+
+  events(signal?: AbortSignal): Promise<HealthEvent[]> {
+    return this.getJson('/me/events', { signal });
+  }
+
+  addEvent(event: Omit<HealthEvent, 'id'>): Promise<HealthEvent> {
+    return this.send('/me/events', { method: 'POST', json: event });
+  }
+
+  deleteEvent(id: number): Promise<void> {
+    return this.send(`/me/events/${id}`, { method: 'DELETE' });
+  }
+
+  imports(signal?: AbortSignal): Promise<ImportBatch[]> {
+    return this.getJson('/me/imports', { signal });
+  }
+
+  undoImport(id: string): Promise<void> {
+    return this.send(`/me/imports/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
   async exportReadings(): Promise<{ blob: Blob; filename: string }> {

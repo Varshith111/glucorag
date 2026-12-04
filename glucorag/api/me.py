@@ -9,11 +9,12 @@ local time. Request timestamps may be offset-aware (preferred) or naive server-l
 import csv
 import io
 import ipaddress
+import math
 import socket
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
+from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import segno
@@ -21,7 +22,13 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from glucorag.api.deps import SESSION_COOKIE, CurrentPrincipal, CurrentUser, Service
+from glucorag.api.deps import (
+    SESSION_COOKIE,
+    CurrentPrincipal,
+    CurrentUser,
+    CurrentWorkspace,
+    Service,
+)
 from glucorag.core.accounts import (
     format_pairing_code,
     new_pairing_code,
@@ -30,7 +37,7 @@ from glucorag.core.accounts import (
 )
 from glucorag.core.schemas import PatientProfile
 from glucorag.core.storage import DeviceSession, UserGoneError
-from glucorag.evaluate.live import MIN_COUNT
+from glucorag.evaluate.live import MIN_COUNT, match_forecasts, summarise
 from glucorag.ingest.importers import (
     MAX_BYTES,
     MMOL_TO_MG_DL,
@@ -42,7 +49,6 @@ from glucorag.risk.detectors import AlertPolicy
 
 router = APIRouter(prefix="/me")
 
-SAMPLE_CSV = Path(__file__).resolve().parents[1] / "data" / "sample" / "sample_cgm.csv"
 
 Sensitivity = Literal["standard", "cautious", "very_cautious"]
 # Alert sensitivity is the forecast quantile each alert reads: a wider band warns earlier
@@ -94,6 +100,24 @@ class DeleteAccountIn(BaseModel):
     password: str = Field(max_length=256)
 
 
+
+class SampleIn(BaseModel):
+    scenario: Literal["steady", "meal", "overnight_low"] = "steady"
+
+
+class EventIn(BaseModel):
+    kind: Literal["meal", "exercise", "sleep", "symptom", "medication"]
+    timestamp: datetime
+    note: str = Field(default="", max_length=500)
+    label: str | None = Field(default=None, max_length=100)
+
+    @field_validator("timestamp")
+    @classmethod
+    def _offset_required(cls, t: datetime) -> datetime:
+        if t.tzinfo is None:
+            raise ValueError("timestamp needs a UTC offset")
+        return t
+
 def _local(value: Any) -> Any:
     """Recursively render naive server-local datetimes as offset-aware ISO strings."""
     if isinstance(value, datetime):
@@ -134,13 +158,13 @@ def _model_facts(service: Any) -> dict[str, Any]:
     }
 
 
-def _require_profile(user: CurrentUser, service: Service) -> None:
+def _require_profile(user: CurrentWorkspace, service: Service) -> None:
     if not service.is_registered(user.patient_id):
         raise HTTPException(409, "Set up your profile first.")
 
 
 @router.get("")
-def me(user: CurrentUser, service: Service) -> JSONResponse:
+def me(request: Request, user: CurrentWorkspace, service: Service) -> JSONResponse:
     stored = service.storage.profile(user.patient_id)
     profile: dict[str, Any] | None = None
     if stored is not None:
@@ -156,6 +180,9 @@ def me(user: CurrentUser, service: Service) -> JSONResponse:
         "email": user.email,
         "role": user.role,
         "unit": user.unit,
+        "workspace": user.workspace,
+        "provenance": service.storage.provenance(user.patient_id),
+        "deployment": request.app.state.deployment,
         "profile": profile,
         "readings": {"count": count, "first": first, "last": last},
         "model": _model_facts(service),
@@ -163,7 +190,9 @@ def me(user: CurrentUser, service: Service) -> JSONResponse:
 
 
 @router.put("/profile")
-def put_profile(body: ProfileIn, user: CurrentUser, service: Service) -> JSONResponse:
+def put_profile(
+    body: ProfileIn, request: Request, user: CurrentWorkspace, service: Service,
+) -> JSONResponse:
     hypo_q, hyper_q = SENSITIVITY[body.sensitivity]
     profile = PatientProfile(
         patient_id=user.patient_id, age=body.age, gender=body.gender, bmi=body.bmi,
@@ -173,12 +202,15 @@ def put_profile(body: ProfileIn, user: CurrentUser, service: Service) -> JSONRes
         service.register_profile(profile, AlertPolicy(hypo_q, hyper_q))
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    service.storage.set_unit(user.id, body.unit)
-    return me(service.storage.user_by_id(user.id) or user, service)
+    if user.workspace == "personal":
+        service.storage.set_unit(user.id, body.unit)
+    else:
+        service.storage.set_profile_unit(user.patient_id, body.unit)
+    return me(request, user.model_copy(update={"unit": body.unit}), service)
 
 
 @router.get("/status")
-def status(user: CurrentUser, service: Service) -> JSONResponse:
+def status(user: CurrentWorkspace, service: Service) -> JSONResponse:
     """Current state: value, trend, freshness, risk flags and the latest forecast in full."""
     _require_profile(user, service)
     row = service.patient_status(user.patient_id)
@@ -190,21 +222,39 @@ def status(user: CurrentUser, service: Service) -> JSONResponse:
         "fresh": row.forecast is not None,
         "hypo_quantile": hypo_q,
         "hyper_quantile": hyper_q,
-        "now": service.clock.now(),
+        "now": service.now_for(user.patient_id),
         "model": _model_facts(service),
     })
 
 
 @router.get("/accuracy")
-def accuracy(user: CurrentUser, service: Service) -> JSONResponse:
-    """How close the 30-min forecast came over the last 7 days: the median absolute error,
-    or null below ``MIN_COUNT`` matched forecasts (too few to say)."""
+def accuracy(user: CurrentWorkspace, service: Service) -> JSONResponse:
+    """Actual matched 30-minute forecasts inside a maximum seven-day target window."""
     _require_profile(user, service)
-    report = service.accuracy(user.patient_id)
-    h30 = next(h for h in report.cohort.last_7_days if h.horizon_min == 30)
+    now = service.now_for(user.patient_id)
+    if now.year < 1900:
+        now = datetime.now()
+    start = now - timedelta(days=7)
+    tolerance = timedelta(minutes=service.engine.meta.interval_min / 2)
+    readings = service.storage.readings(user.patient_id, since=start - tolerance,
+                                        until=now + tolerance)
+    predictions = service.storage.predictions(
+        user.patient_id, since=start - timedelta(minutes=30), until=now,
+    )
+    matches = [m for m in match_forecasts(
+        predictions, [(r.timestamp, r.glucose_mg_dl) for r in readings], tolerance, (30,),
+    ) if start < m.target <= now]
+    h30 = summarise(matches, 30)
     enough = h30.count >= MIN_COUNT and h30.median_abs_error_mg_dl is not None
+    first = min((m.target for m in matches), default=None)
+    last = max((m.target for m in matches), default=None)
     return local_json({
         "days": 7,
+        "window_start": start, "window_end": now,
+        "evaluation_start": first, "evaluation_end": last,
+        "evaluated_days": (last - first).total_seconds() / 86400 if first and last else 0,
+        "workspace": user.workspace,
+        "provenance": service.storage.provenance(user.patient_id),
         "horizon_min": 30,
         "count": h30.count,
         "min_count": MIN_COUNT,
@@ -214,7 +264,7 @@ def accuracy(user: CurrentUser, service: Service) -> JSONResponse:
 
 @router.get("/history")
 def history(
-    user: CurrentUser,
+    user: CurrentWorkspace,
     service: Service,
     hours: Annotated[int, Query(gt=0, le=24 * 90)] = 24,
 ) -> JSONResponse:
@@ -227,7 +277,8 @@ def history(
     readings = service.storage.readings(user.patient_id, since=since)
     return local_json({
         "readings": [{"timestamp": r.timestamp, "glucose_mg_dl": r.glucose_mg_dl,
-                      "flag": r.flag} for r in readings],
+                      "flag": r.flag, "source": r.source, "batch_id": r.batch_id}
+                     for r in readings],
         "since": since,
         "until": last,
     })
@@ -235,7 +286,7 @@ def history(
 
 @router.get("/alerts")
 def alerts(
-    user: CurrentUser,
+    user: CurrentWorkspace,
     service: Service,
     limit: Annotated[int, Query(gt=0, le=2000)] = 200,
     after_id: Annotated[int | None, Query(ge=0)] = None,
@@ -249,10 +300,13 @@ def alerts(
 
 
 @router.post("/readings")
-def add_reading(body: ReadingIn, user: CurrentUser, service: Service) -> JSONResponse:
+def add_reading(
+    body: ReadingIn, user: CurrentWorkspace, principal: CurrentPrincipal, service: Service,
+) -> JSONResponse:
     _require_profile(user, service)
     mg = body.glucose * MMOL_TO_MG_DL if body.unit == "mmol/L" else body.glucose
-    result = service.ingest(user.patient_id, body.timestamp, round(mg, 1))
+    result = service.ingest(user.patient_id, body.timestamp, round(mg, 1),
+                            source="phone" if principal.bearer else "manual")
     if result.status == "rejected":
         return local_json(
             {"reason": result.reason, "detail": result.detail}, status_code=422
@@ -262,7 +316,8 @@ def add_reading(body: ReadingIn, user: CurrentUser, service: Service) -> JSONRes
 
 @router.post("/readings/batch")
 def add_readings_batch(
-    body: BatchIn, request: Request, user: CurrentUser, service: Service
+    body: BatchIn, request: Request, user: CurrentWorkspace, service: Service,
+    principal: CurrentPrincipal,
 ) -> JSONResponse:
     """Readings uploaded by a phone in any order; re-sent ones count as ``already_present``."""
     _require_profile(user, service)
@@ -281,7 +336,8 @@ def add_readings_batch(
             rejected.append({"timestamp": t, "reason": "future"})
         else:
             survivors.append((t, r.glucose_mg_dl))
-    result = service.backfill(user.patient_id, survivors)
+    result = service.backfill(user.patient_id, survivors,
+                              source="phone" if principal.bearer else "manual")
     return local_json({
         "accepted": result.added,
         "already_present": result.outcomes.get("already_present", 0),
@@ -292,11 +348,12 @@ def add_readings_batch(
 @router.post("/import")
 async def import_csv(
     request: Request,
-    user: CurrentUser,
+    user: CurrentWorkspace,
     service: Service,
     tz: str = "UTC",
     unit: Literal["auto", "mg/dL", "mmol/L"] = "auto",
     dates: Literal["auto", "dmy", "mdy"] = "auto",
+    preview: bool = False,
 ) -> JSONResponse:
     """Body: the export file as ``text/csv``. Times without an offset are read in ``tz``.
     ``dates`` fixes the order of numeric dates such as 06-10-2026 (day or month first)."""
@@ -315,15 +372,26 @@ async def import_csv(
         )
     except ImportFormatError as e:
         raise HTTPException(422, str(e)) from e
+    if parsed.synthetic and user.workspace != "demo":
+        raise HTTPException(409, "Switch to the demo workspace to import synthetic readings.")
 
     readings = [(to_local_naive(t), v) for t, v in parsed.readings]
     newest = readings[-1][0]
     keep_after = newest - timedelta(days=request.app.state.import_max_days)
     in_window = [(t, v) for t, v in readings if t >= keep_after]
-    result = service.backfill(user.patient_id, in_window)
+    batch_id = None if preview else uuid4().hex
+    existing = {r.timestamp for r in service.storage.readings(user.patient_id)}
+    sources = {to_local_naive(t): "synthetic" for t in parsed.synthetic_timestamps}
+    result = service.backfill(user.patient_id, in_window, source="import",
+                              sources=sources, batch_id=batch_id, preview=preview)
     outcomes = dict(result.outcomes)
     already_present = outcomes.pop("already_present", 0)
     return local_json({
+        "preview": preview, "batch_id": batch_id,
+        "preview_readings": [
+            {"timestamp": t, "glucose_mg_dl": v, "already_present": t in existing}
+            for t, v in in_window[:20]
+        ],
         "format": parsed.format,
         "unit": parsed.unit,
         "date_order": parsed.date_order,
@@ -340,39 +408,77 @@ async def import_csv(
     })
 
 
-@router.post("/sample")
-def load_sample(user: CurrentUser, service: Service) -> JSONResponse:
-    """Load a bundled 48-h CGM trace, shifted so its last reading is now."""
+@router.get("/imports")
+def imports(user: CurrentWorkspace, service: Service) -> JSONResponse:
+    return local_json(service.storage.import_batches(user.patient_id))
+
+
+@router.delete("/imports/{batch_id}", status_code=204)
+def undo_import(batch_id: str, user: CurrentWorkspace, service: Service) -> None:
+    if not service.undo_import(user.patient_id, batch_id):
+        raise HTTPException(404, "No such import.")
+
+
+@router.get("/events")
+def events(user: CurrentWorkspace, service: Service) -> JSONResponse:
+    return local_json(service.storage.events(user.patient_id))
+
+
+@router.post("/events", status_code=201)
+def add_event(body: EventIn, user: CurrentWorkspace, service: Service) -> JSONResponse:
     _require_profile(user, service)
-    count, _, _ = service.storage.reading_summary(user.patient_id)
-    if count:
-        raise HTTPException(
-            409, "Sample data can only be loaded into an account without readings. "
-            "Delete your readings first."
-        )
+    event = service.add_event(user.patient_id, body.kind, to_local_naive(body.timestamp),
+                              body.note, body.label)
+    return local_json(event, status_code=201)
+
+
+@router.delete("/events/{event_id}", status_code=204)
+def delete_event(event_id: int, user: CurrentWorkspace, service: Service) -> None:
+    if not service.storage.delete_event(user.patient_id, event_id):
+        raise HTTPException(404, "No such event.")
+
+
+@router.post("/sample")
+def load_sample(
+    user: CurrentWorkspace, owner: CurrentUser, service: Service, body: SampleIn | None = None,
+) -> JSONResponse:
+    """Replace only the caller's demo with a deterministic, explicitly synthetic 48-h trace."""
+    if user.workspace != "demo":
+        raise HTTPException(409, "Switch to the demo workspace to load synthetic readings.")
+    service.ensure_demo(owner)
+    scenario = (body or SampleIn()).scenario
     end = datetime.now().replace(second=0, microsecond=0)
-    with SAMPLE_CSV.open() as f:
-        rows = list(csv.DictReader(f))
-    readings = [
-        (end - timedelta(minutes=int(r["minutes_before_end"])), float(r["glucose_mg_dl"]))
-        for r in rows
-    ]
-    result = service.backfill(user.patient_id, readings)
+    interval = service.engine.meta.interval_min
+    readings = []
+    for minutes in range(48 * 60, -1, -interval):
+        t = end - timedelta(minutes=minutes)
+        hour = t.hour + t.minute / 60
+        glucose = 112 + 7 * math.sin(2 * math.pi * hour / 24) + 3 * math.sin(minutes / 31)
+        if scenario == "meal":
+            glucose += sum(85 * math.exp(-((hour - meal) / 1.1) ** 2)
+                           for meal in (8.5, 13.5, 19.5))
+        elif scenario == "overnight_low":
+            glucose -= 58 * math.exp(-((hour - 3) / 1.4) ** 2)
+        readings.append((t, round(glucose, 1)))
+    profile = PatientProfile(patient_id=user.patient_id, age=35, gender="F", bmi=23,
+                             diabetes_type="T1D")
+    result = service.replace_demo(profile, readings)
     return local_json({
-        "loaded": result.added, "outcomes": result.outcomes,
-        "first": readings[0][0], "last": end,
+        "loaded": result.added, "outcomes": result.outcomes, "scenario": scenario,
+        "workspace": "demo", "first": readings[0][0], "last": end,
     })
 
 
 @router.get("/export")
-def export_csv(user: CurrentUser, service: Service) -> Response:
+def export_csv(user: CurrentWorkspace, service: Service) -> Response:
     """All of the user's readings, with offset-aware timestamps."""
     readings = service.storage.readings(user.patient_id)
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["timestamp", "glucose_mg_dl", "flag"])
+    w.writerow(["timestamp", "glucose_mg_dl", "flag", "source", "batch_id"])
     for r in readings:
-        w.writerow([r.timestamp.astimezone().isoformat(), f"{r.glucose_mg_dl:.1f}", r.flag])
+        w.writerow([r.timestamp.astimezone().isoformat(), f"{r.glucose_mg_dl:.1f}", r.flag,
+                    r.source, r.batch_id or ""])
     # Name the file by the date of the newest reading, as the reader's data shows it.
     stamp = (readings[-1].timestamp if readings else datetime.now()).strftime("%Y%m%d")
     return Response(
@@ -382,7 +488,7 @@ def export_csv(user: CurrentUser, service: Service) -> Response:
 
 
 @router.delete("/readings", status_code=204)
-def delete_readings(user: CurrentUser, service: Service) -> None:
+def delete_readings(user: CurrentWorkspace, service: Service) -> None:
     """Delete readings, forecasts and alerts; keep the account and profile."""
     service.forget_patient(user.patient_id, include_profile=False)
 
@@ -394,8 +500,7 @@ def delete_account(
     found = service.storage.user_credentials(user.email)
     if found is None or not verify_password(body.password, found[1]):
         raise HTTPException(403, "Password is incorrect.")
-    service.forget_patient(user.patient_id, include_profile=True)
-    service.storage.delete_user(user.id)
+    service.delete_account(user)
     response.delete_cookie(SESSION_COOKIE, path="/", samesite="strict", httponly=True)
 
 

@@ -1,6 +1,6 @@
-package org.glucorag.app.forecast
+package org.glucorag.inference
 
-import org.glucorag.app.data.LocalProfile
+import org.glucorag.shared.ForecastProfile
 import org.glucorag.shared.CgmReading
 import org.glucorag.shared.GlucoseUnit
 import org.junit.Assert.assertEquals
@@ -32,7 +32,7 @@ class ForecasterTest {
         inputs = listOf("static", "x_enc", "x_dec"),
         output = "quantiles",
     )
-    private val profile = LocalProfile(40, "F", 22.5, "T1D")
+    private val profile = ForecastProfile(40, "F", 22.5, "T1D")
 
     /** mg/dL per quantile, the same at every horizon; listed high-to-low to show the engine sorts. */
     private var levels = listOf(160.0, 150.0, 140.0, 130.0, 120.0, 110.0, 100.0)
@@ -50,7 +50,7 @@ class ForecasterTest {
     private fun cycle(
         stored: List<CgmReading> = feed(),
         memory: AlertMemories = AlertMemories(),
-        p: LocalProfile? = profile,
+        p: ForecastProfile? = profile,
         at: Long = now,
     ) = forecaster.cycle(stored, stored.firstOrNull()?.t, stored.lastOrNull(), p, GlucoseUnit.MG_DL, memory, at)
 

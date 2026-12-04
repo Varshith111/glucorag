@@ -10,6 +10,9 @@ import org.glucorag.app.sync.AlertNotifier
 import org.glucorag.app.sync.Pipeline
 import org.glucorag.shared.GlucoseUnit
 import java.time.ZoneId
+import org.glucorag.inference.BundledModel
+import org.glucorag.inference.ForecastEngine
+import org.glucorag.inference.Forecaster
 
 /**
  * The forecast on this phone: after each kept reading (and when About you changes) it runs the
@@ -17,21 +20,10 @@ import java.time.ZoneId
  * the watch show. Works the same with or without a server.
  */
 object OnDevice {
-    private const val MODEL_DIR = "model"
-
-    @Volatile
-    private var engine: ForecastEngine? = null
+    /** The bundled session is shared with isolated watch calculations, not their state. */
     private val running = Mutex()
 
-    /** The bundled model, loaded once per process. */
-    fun engine(context: Context): ForecastEngine = engine ?: synchronized(this) {
-        engine ?: run {
-            val assets = context.applicationContext.assets
-            val meta = DeviceMeta.parse(assets.open("$MODEL_DIR/meta.json").bufferedReader().use { it.readText() })
-            val bytes = assets.open("$MODEL_DIR/model.onnx").use { it.readBytes() }
-            ForecastEngine(meta, OnnxModel(bytes, meta))
-        }.also { engine = it }
-    }
+    fun engine(context: Context): ForecastEngine = BundledModel.get(context).engine
 
     /** One forecast cycle; cycles never overlap, so the alert memory stays consistent. */
     suspend fun run(context: Context, nowMs: Long = System.currentTimeMillis()) = running.withLock {
@@ -49,7 +41,7 @@ object OnDevice {
             stored = stored,
             firstSeen = readings.oldestT(),
             latest = local.reading.value,
-            profile = local.profile.value,
+            profile = local.profile.value?.forForecast(),
             unit = unit,
             memory = local.alertMemory,
             nowMs = nowMs,

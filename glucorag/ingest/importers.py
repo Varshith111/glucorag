@@ -69,6 +69,8 @@ class ParsedImport:
     date_order: DateOrder
     # True when a different day/month order would also have read every dated row.
     date_ambiguous: bool
+    synthetic: bool = False
+    synthetic_timestamps: frozenset[datetime] = frozenset()
 
 
 def parse_cgm_csv(
@@ -85,6 +87,14 @@ def parse_cgm_csv(
     header = [h.strip() for h in rows[header_i]]
     lower = [h.lower() for h in header]
     data = [r for r in rows[header_i + 1 :] if any(c.strip() for c in r)]
+    synthetic_columns = [i for i, name in enumerate(lower) if name == "synthetic"]
+    source_columns = [i for i, name in enumerate(lower) if name == "source"]
+
+    def is_synthetic(row: Sequence[str]) -> bool:
+        return (any(_cell(row, i).lower() in {"true", "1", "yes"} for i in synthetic_columns)
+                or any(_cell(row, i).lower() == "synthetic" for i in source_columns))
+
+    synthetic = any(is_synthetic(row) for row in data)
 
     if fmt == "libreview":
         t_col = lower.index("device timestamp")
@@ -118,17 +128,21 @@ def parse_cgm_csv(
     factor = MMOL_TO_MG_DL if unit == "mmol/L" else 1.0
 
     by_time: dict[datetime, float] = {}
+    synthetic_times: set[datetime] = set()
     skipped = 0
-    for t, v in zip(stamps, values, strict=True):
+    for t, v, row in zip(stamps, values, data, strict=True):
         if t is None or v is None:
             skipped += 1
             continue
         mg = v if v in (LOW_SENTINEL, HIGH_SENTINEL) else round(v * factor, 1)
         by_time[t] = mg  # duplicate timestamps keep the last row
+        if is_synthetic(row):
+            synthetic_times.add(t)
     readings = sorted(by_time.items())
     if not readings:
         raise ImportFormatError("The file has no glucose readings with a usable time.")
-    return ParsedImport(fmt, unit, readings, skipped, order, ambiguous)
+    return ParsedImport(fmt, unit, readings, skipped, order, ambiguous,
+                        synthetic, frozenset(synthetic_times))
 
 
 def _find_header(rows: Sequence[Sequence[str]]) -> tuple[int, Format]:
